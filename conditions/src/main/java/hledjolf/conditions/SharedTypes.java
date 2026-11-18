@@ -27,6 +27,10 @@ final class SharedTypes {
             long n = ctx.counters().getOrDefault((String) m.get("name"), 0L);
             return compare(m, BigDecimal.valueOf(n));
         }
+        if (type.equals("players_online")) {
+            Long n = facts.playersOnline(m.get("world") instanceof String w ? w : null);
+            return n == null ? unknown(at, "can't count the players" + (m.get("world") instanceof String w ? " in " + w : "")) : compare(m, BigDecimal.valueOf(n));
+        }
         if (type.equals("player_online")) {
             String name = name((String) m.get("subject"), ctx);
             Boolean on = name == null ? null : facts.online(name);
@@ -53,7 +57,33 @@ final class SharedTypes {
             case "zone": {
                 String z = facts.zone(s);
                 if (z == null) return unknown(at, "can't tell the subject's zone");
-                return Evaluation.of(strings(m.get("in")).contains(game(z)));
+                if (strings(m.get("in")).contains(game(z))) return Evaluation.of(true);
+                // Since 1.1: or in a zone belonging to one of the tags.
+                List<String> tags = strings(m.get("tag"));
+                return tags.isEmpty() ? Evaluation.of(false) : matchAny("zone_tag", game(z), tags, at + "/tag");
+            }
+            case "game_mode": {
+                if (Boolean.FALSE.equals(facts.isPlayer(s))) return unknown(at, "only players have a game mode");
+                String g = facts.gameMode(s);
+                return g == null ? unknown(at, "can't tell the subject's game mode") : Evaluation.of(strings(m.get("mode")).contains(game(g)));
+            }
+            case "movement": return movement(m, at, s);
+            case "out_of_combat": {
+                Double since = facts.secondsSinceCombat(s);
+                if (since == null) return unknown(at, "can't tell when the subject last fought");
+                Double delay = m.get("for") != null ? Double.valueOf(number(m.get("for")).doubleValue()) : facts.combatDelaySeconds(s);
+                return delay == null ? unknown(at, facts.game() + " has no out-of-combat delay here") : Evaluation.of(since >= delay);
+            }
+            case "alive": return known(facts.alive(s), at, "alive");
+            case "is_player": return known(facts.isPlayer(s), at, "a player");
+            case "has_permission": {
+                if (Boolean.FALSE.equals(facts.isPlayer(s))) return unknown(at, "only players have permissions");
+                Boolean b = facts.hasPermission(s, (String) m.get("permission"));
+                return b == null ? unknown(at, "can't check the subject's permissions") : Evaluation.of(b);
+            }
+            case "light_level": {
+                Double l = facts.light(s, m.get("kind") instanceof String k ? k : "any");
+                return l == null ? unknown(at, "can't tell the light where the subject stands") : compare(m, BigDecimal.valueOf(l));
             }
             case "in_fluid": {
                 String f = facts.fluidAt(s);
@@ -202,6 +232,19 @@ final class SharedTypes {
             if (compare(m, BigDecimal.valueOf(n)).answer() != first) return unknown(at, maybe + " entities nearby might or might not count");
         }
         return Evaluation.of(first);
+    }
+
+    /** TRUE if the subject is in any of the states; a state the game can't report makes FALSE into UNKNOWN. */
+    private Evaluation movement(Map<String, Object> m, String at, String s) {
+        Set<String> now = facts.movement(s);
+        if (now == null) return unknown(at, "can't tell how the subject is moving");
+        Set<String> known = facts.movementStates();
+        String unanswered = null;
+        for (String state : strings(m.get("state"))) {
+            if (now.contains(state)) return Evaluation.of(true);
+            if (!known.contains(state)) unanswered = state;
+        }
+        return unanswered == null ? Evaluation.of(false) : unknown(at + "/state", facts.game() + " can't report " + unanswered);
     }
 
     private Evaluation itemMatches(Map<String, Object> m, String item, String at) {

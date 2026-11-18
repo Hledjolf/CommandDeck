@@ -363,8 +363,7 @@
   "zone": {
    "type": "object",
    "required": [
-    "type",
-    "in"
+    "type"
    ],
    "additionalProperties": false,
    "x-since": "1.2",
@@ -383,8 +382,28 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*:.+$"
      }
+    },
+    "tag": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:.+$"
+     }
     }
-   }
+   },
+   "anyOf": [
+    {
+     "required": [
+      "in"
+     ]
+    },
+    {
+     "required": [
+      "tag"
+     ]
+    }
+   ]
   },
   "in_fluid": {
    "type": "object",
@@ -582,6 +601,209 @@
     }
    ]
   },
+  "game_mode": {
+   "type": "object",
+   "required": [
+    "type",
+    "mode"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.3",
+   "properties": {
+    "type": {
+     "const": "game_mode"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    },
+    "mode": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:.+$"
+     }
+    }
+   }
+  },
+  "movement": {
+   "type": "object",
+   "required": [
+    "type",
+    "state"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.3",
+   "properties": {
+    "type": {
+     "const": "movement"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    },
+    "state": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(:.+)?$"
+     }
+    }
+   }
+  },
+  "out_of_combat": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.3",
+   "properties": {
+    "type": {
+     "const": "out_of_combat"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    },
+    "for": {
+     "type": "number",
+     "minimum": 0
+    }
+   }
+  },
+  "alive": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.3",
+   "properties": {
+    "type": {
+     "const": "alive"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    }
+   }
+  },
+  "is_player": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.3",
+   "properties": {
+    "type": {
+     "const": "is_player"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    }
+   }
+  },
+  "players_online": {
+   "type": "object",
+   "required": [
+    "type",
+    "op",
+    "value"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.3",
+   "properties": {
+    "type": {
+     "const": "players_online"
+    },
+    "world": {
+     "type": "string"
+    },
+    "op": {
+     "enum": [
+      "eq",
+      "ne",
+      "lt",
+      "le",
+      "gt",
+      "ge"
+     ]
+    },
+    "value": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "has_permission": {
+   "type": "object",
+   "required": [
+    "type",
+    "permission"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.3",
+   "properties": {
+    "type": {
+     "const": "has_permission"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    },
+    "permission": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "light_level": {
+   "type": "object",
+   "required": [
+    "type",
+    "op",
+    "value"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.3",
+   "properties": {
+    "type": {
+     "const": "light_level"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    },
+    "kind": {
+     "enum": [
+      "any",
+      "sky",
+      "block"
+     ],
+     "default": "any"
+    },
+    "op": {
+     "enum": [
+      "eq",
+      "ne",
+      "lt",
+      "le",
+      "gt",
+      "ge"
+     ]
+    },
+    "value": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    }
+   }
+  },
   "all": {
    "type": "object",
    "required": [
@@ -690,6 +912,30 @@
     },
     {
      "$ref": "#/$defs/wearing"
+    },
+    {
+     "$ref": "#/$defs/game_mode"
+    },
+    {
+     "$ref": "#/$defs/movement"
+    },
+    {
+     "$ref": "#/$defs/out_of_combat"
+    },
+    {
+     "$ref": "#/$defs/alive"
+    },
+    {
+     "$ref": "#/$defs/is_player"
+    },
+    {
+     "$ref": "#/$defs/players_online"
+    },
+    {
+     "$ref": "#/$defs/has_permission"
+    },
+    {
+     "$ref": "#/$defs/light_level"
     },
     {
      "$ref": "#/$defs/all"

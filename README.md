@@ -4,7 +4,7 @@
 
 Every button shows the exact command line it runs, so the window teaches the commands instead of hiding them.
 
-Status: **1.2.0**. Tested on Hytale server **0.7.6**.
+Status: **1.3.0**. Tested on Hytale server **0.7.7**.
 
 ## What it does
 
@@ -29,7 +29,7 @@ Status: **1.2.0**. Tested on Hytale server **0.7.6**.
 
 ## Install
 
-1. Put `CommandDeck-1.2.0.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
+1. Put `CommandDeck-1.3.0.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
 2. Nothing else is needed.
 3. Type `/deck`.
 
@@ -45,6 +45,7 @@ Status: **1.2.0**. Tested on Hytale server **0.7.6**.
 | `/deck list` | Lists what you can run, and your runs |
 | `/deck reload` | Reads the sidecars, macros and settings again (operators) |
 | `/deck alive <player>` | Fails unless that player is online and alive, so a macro stops there |
+| `/deck work` | Lists other mods' long jobs; `pause`, `resume` or `stop <id>`, or `stop all <mod>` (operators) |
 | `/deck help` | Shows this list |
 
 `/deck` works from the server console too, apart from opening the window.
@@ -53,7 +54,7 @@ Status: **1.2.0**. Tested on Hytale server **0.7.6**.
 
 - `commanddeck.use`: use CommandDeck on a server. In singleplayer everyone may use it by default (see the settings).
 - `commanddeck.macros.edit`: save your own macros. Operators may always.
-- `commanddeck.operator`: `/deck stop all` and `/deck reload`. The singleplayer world's owner and the console have it.
+- `commanddeck.operator`: `/deck stop all`, `/deck reload` and `/deck work`. The singleplayer world's owner and the console have it.
 - `commanddeck.run_others` (from 1.1.0): lets another mod run a macro *for* another player, filling `{target}` with their name (Generous Operator's gifts). The commands still run with your own permissions.
 - `commanddeck.heal` (from 1.2.0): the `heal` preset, which fills the target's health and stamina after checking they're alive.
 
@@ -77,12 +78,19 @@ The settings are in `mods/Hledjolf_CommandDeck/config.json`. With [Mod Settings 
 | `CommandTimeoutSeconds` | 10 | A command that hasn't finished after this long counts as sent (uncertain), and the run moves on. |
 | `MaxNodes` | 10000 | How many steps a run may hold once the macros it calls are filled in (100 to 1000000). |
 | `ConditionBudgetMs` | 2 | How long one condition check may take (1 to 50 ms). A slower one counts as unanswered, and the run stops. |
+| `WorkBudgetMs` | 4 | The most time other mods' long jobs may take together in one tick of one world (a tick is 33 ms). |
+| `WorkBudgetMinMs` | 0.5 | When the server falls behind, the jobs' time is halved each late tick, down to this. |
+| `WorkMaxJobs` | 64 | How many jobs may wait or run at once, from every mod together. |
+| `WorkMaxJobsPerOwner` | 16 | The same, per mod. |
+| `WorkWorkerThreads` | 1 | Threads that do jobs' arithmetic away from the game, at low priority (0 to 4). Each can take a CPU core. |
+| `WorkWorkerQueue` | 8 | How many pieces of that arithmetic may wait at once. |
+| `WorkStrict` | false | For mod authors' test servers: a job whose steps keep running past their time fails. Leave it off. |
 
 Saved data lives next to it: `macros/server/` (the server's macros), `macros/players/<uuid>/` (each player's), `prefs/` (favorites and history), `sidecars/` (the owner's sidecar overrides), `registries/` (your own item, weather and fluid groups for conditions) and `runs.log`.
 
 ## Compatibility
 
-- Hytale server **0.7.6**.
+- Hytale server **0.7.7**.
 - Dedicated servers and singleplayer.
 - One jar, no dependencies.
 - Macro steps: command, sequence, repeat, wait, while, until and call (macro format 1.2).
@@ -98,6 +106,10 @@ The format, its JSON schema and a complete example are in [`template/`](template
 Other mods can also run command lines and macros through CommandDeck's integration API (`commanddeck.api.Deck`), with the same rules as a button press. API 1.1 (CommandDeck 1.1.0) adds a run's target (`{target}`) and `macros(presser, category)`, which lists what a player can run so your mod can build its own buttons. Check `apiVersion()` before using them. API 1.2 (CommandDeck 1.2.0) adds the refusal codes `cycle` (a `call` that leads back to itself) and `game_setting`.
 
 CommandDeck 1.2.0 also carries the shared **condition library** (`hledjolf.conditions.api` 1.0). Your mod can ask it the same conditions macros use (`Conditions.lookup()`), or register condition types of its own; the macro editor then offers them, under your mod's name. Use it only when CommandDeck is installed: `lookup()` is null until CommandDeck has started.
+
+CommandDeck 1.3.0 brings the condition library to 1.1: conditions about any creature, more shared conditions (game mode, movement, combat, light and others) and Hytale's own (`hytale.game_flag`, `hytale.reputation`, `hytale.moon_phase`, `hytale.memory`). It also carries two more shared libraries:
+- **The work slicer** (`hledjolf.work.api` 1.0, `Work.lookup()`): submit a long job that touches the game, and it runs on its world's thread a slice at a time, inside a time budget per tick that every mod's jobs share. A step can hand pure arithmetic over data it has copied to a worker thread (`Step.compute`, after `slice.workerRoom()`). Operators see your jobs in `/deck work`.
+- **Power ratings** (`hledjolf.power.api` 1.0, `Power.lookup()`): Game Tactics Analysis's power scale at run time. Rate items, effects and bundles, and check a reward against a budget.
 
 ## License
 

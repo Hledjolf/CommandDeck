@@ -5,6 +5,8 @@ val hytaleServerJar = (findProperty("hytaleServerJar") as String?)
 
 dependencies {
     "implementation"(project(":conditions"))
+    "implementation"(project(":work"))
+    "implementation"(project(":power"))
     "implementation"(project(":core"))
     "implementation"(project(":window"))
     "implementation"(project(":jvm"))
@@ -12,15 +14,21 @@ dependencies {
     "testImplementation"(files(hytaleServerJar))
 }
 
+// The manifest says 1.3.0+dev for a dev build, not 1.3.0-dev: Hytale ranks "-dev" below the release, so mods that
+// need ">=1.2.0" or ">=1.3.0" refused to load with it (measured 2026-11-10); "+dev" keeps the version and marks the
+// build. The jar's file name keeps -dev.
+val manifestVersion = rootProject.version.toString().replace("-dev", "+dev")
 tasks.named<ProcessResources>("processResources") {
-    inputs.property("version", rootProject.version.toString())
-    filesMatching("manifest.json") { expand("version" to rootProject.version.toString()) }
+    inputs.property("version", manifestVersion)
+    filesMatching("manifest.json") { expand("version" to manifestVersion) }
 }
 
 tasks.named<Jar>("jar") {
     archiveBaseName.set("CommandDeck")
     destinationDirectory.set(rootProject.layout.buildDirectory.dir("mods"))
     from(project(":conditions").extensions.getByType<SourceSetContainer>()["main"].output)
+    from(project(":work").extensions.getByType<SourceSetContainer>()["main"].output)
+    from(project(":power").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":core").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":window").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":jvm").extensions.getByType<SourceSetContainer>()["main"].output)

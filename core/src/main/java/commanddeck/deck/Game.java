@@ -21,6 +21,15 @@ public interface Game {
      */
     boolean holds(Presser presser, String permission);
 
+    /**
+     * Is this a permission name the game knows, for a macro's or preset's {@code permission}? A name it doesn't
+     * know refuses the macro as {@code invalid} when it's read. On Hytale any node is known; on Necesse it's a
+     * level name.
+     */
+    default boolean knowsPermission(String permission) {
+        return true;
+    }
+
     /** May this player name someone else as a run's target (on Hytale, {@code commanddeck.run_others})? */
     boolean mayRunForOthers(Presser presser);
 

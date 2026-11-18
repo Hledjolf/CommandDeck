@@ -3,7 +3,7 @@
 plugins { base }
 
 // The dev build is <releaseVersion>-dev. `gradlew release` builds <releaseVersion> itself (see "release" below).
-val releaseVersion = "1.2.0"
+val releaseVersion = "1.3.0"
 version = if (hasProperty("releaseBuild")) releaseVersion else "$releaseVersion-dev"
 
 subprojects {
@@ -74,8 +74,8 @@ val checkAdapterBoundary = tasks.register("checkAdapterBoundary") {
 val checkNoPrivateRefs = tasks.register("checkNoPrivateRefs") {
     group = "verification"
     description = "Fails if a published file names the private specs, tools or design notes."
-    val roots = listOf("conditions/src/main", "core/src/main", "window/src/main", "jvm/src/main", "adapters/hytale/src/main", "adapters/necesse/src/main", "gradle", "template")
-    val singles = listOf("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "conditions/build.gradle.kts", "core/build.gradle.kts",
+    val roots = listOf("conditions/src/main", "work/src/main", "power/src/main", "core/src/main", "window/src/main", "jvm/src/main", "adapters/hytale/src/main", "adapters/necesse/src/main", "gradle", "template")
+    val singles = listOf("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "conditions/build.gradle.kts", "work/build.gradle.kts", "power/build.gradle.kts", "core/build.gradle.kts",
         "window/build.gradle.kts", "jvm/build.gradle.kts", "adapters/hytale/build.gradle.kts", "adapters/necesse/build.gradle.kts", ".gitignore", ".gitattributes", "LICENSE", "CHANGELOG.md", "README.md")
     doLast {
         val words = listOf("spe" + "cs/", "spe" + "cs ", "spe" + "c:", "SPEC" + "-", "Q-" + "0", "confor" + "mance", "pro" + "be",
@@ -95,8 +95,8 @@ val checkNoPrivateRefs = tasks.register("checkNoPrivateRefs") {
 
 // ---------------------------------------------------------------------------------------------------------
 // checkJarContents: the plugin jar holds only CommandDeck's own classes, the manifest, the window's .ui
-// documents, the settings sidecar, and the shared condition library (hledjolf.conditions). No Hytale classes,
-// no sources, no test or fixture classes.
+// documents, the settings sidecar, and the shared libraries (hledjolf.conditions, hledjolf.work, hledjolf.power).
+// No Hytale classes, no sources, no test or fixture classes.
 // ---------------------------------------------------------------------------------------------------------
 val hytaleJar = project(":adapters:hytale").tasks.named<Jar>("jar")
 val checkJarContents = tasks.register("checkJarContents") {
@@ -105,7 +105,7 @@ val checkJarContents = tasks.register("checkJarContents") {
     dependsOn(hytaleJar)
     val jarFile = hytaleJar.flatMap { it.archiveFile }
     doLast {
-        val allowed = Regex("""META-INF/.*|manifest\.json|LICENSE|commanddeck/(api|command|deck|json|macro|run|window|jvm|hytale|hytale/window)/[A-Za-z0-9_$]+\.class|hledjolf/conditions/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/conditions/shared-types\.json|commanddeck/commands\.json|Common/UI/Custom/CommandDeck/[A-Za-z]+\.ui|Settings/Hledjolf_CommandDeck\.settings\.json""")
+        val allowed = Regex("""META-INF/.*|manifest\.json|LICENSE|commanddeck/(api|command|deck|json|macro|run|window|jvm|hytale|hytale/window)/[A-Za-z0-9_$]+\.class|hledjolf/conditions/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/work/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/power/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/conditions/shared-types\.json|hledjolf/power/hytale\.txt|commanddeck/commands\.json|Common/UI/Custom/CommandDeck/[A-Za-z]+\.ui|Settings/Hledjolf_CommandDeck\.settings\.json""")
         val names = java.util.zip.ZipFile(jarFile.get().asFile).use { zf ->
             zf.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toList()
         }
@@ -114,7 +114,8 @@ val checkJarContents = tasks.register("checkJarContents") {
         val bad = names.filter { !allowed.matches(it) && extraAllowed?.matches(it) != true }
         if (bad.isNotEmpty()) throw GradleException("Unexpected files in the jar:\n" + bad.joinToString("\n") { " - $it" })
         val required = listOf("manifest.json", "commanddeck/hytale/CommandDeckPlugin.class", "commanddeck/api/Deck.class",
-            "commanddeck/deck/DeckService.class", "hledjolf/conditions/api/Conditions.class", "hledjolf/conditions/shared-types.json")
+            "commanddeck/deck/DeckService.class", "hledjolf/conditions/api/Conditions.class", "hledjolf/work/api/Work.class",
+            "hledjolf/power/api/Power.class", "hledjolf/power/hytale.txt", "hledjolf/conditions/shared-types.json")
         required.filter { it !in names }.forEach { throw GradleException("The jar is missing $it") }
     }
 }
@@ -161,7 +162,7 @@ val checkReleaseJar = tasks.register("checkReleaseJar") {
                 throw GradleException("manifest.json does not say Version $expected")
             }
             val coreDirs = listOf("commanddeck/api/", "commanddeck/command/", "commanddeck/deck/", "commanddeck/json/",
-                "commanddeck/macro/", "commanddeck/run/", "commanddeck/window/", "commanddeck/jvm/", "hledjolf/conditions/")
+                "commanddeck/macro/", "commanddeck/run/", "commanddeck/window/", "commanddeck/jvm/", "hledjolf/conditions/", "hledjolf/work/", "hledjolf/power/")
             names.filter { it.endsWith(".class") }.forEach { n ->
                 val b = zf.getInputStream(zf.getEntry(n)).use { it.readNBytes(8) }
                 val major = ((b[6].toInt() and 0xff) shl 8) or (b[7].toInt() and 0xff)
@@ -209,14 +210,15 @@ val releaseRecords = tasks.register("releaseRecords") {
   "version": ${q(v)},
   "game": "hytale",
   "games": ["hytale"],
-  "game_versions": ["0.7.6"],
+  "game_versions": ["0.7.7"],
   "kind": "feature",
   "built": ${q(built)},
   "commit": ${q(commit)},
   "tests": {"unit": "pending", "scenarios": "pending", "playtest": "pending", "linkcheck": "pending"},
   "changelog": "CHANGES.md",
   "implements": {"commanddeck.integration": "1.2", "commanddeck.sidecar": "1.1", "commanddeck.macro": "1.2",
-                 "commanddeck.conditions": "1.0", "commanddeck.conditions-api": "1.0"},
+                 "commanddeck.conditions": "1.1", "commanddeck.conditions-api": "1.1",
+                 "commanddeck.work": "1.0", "commanddeck.power": "1.0"},
   "artifacts": {
     "github": [${q(jar.name)}, ${q(zip.name)}],
     "curseforge": ${q(jar.name)},

@@ -29,13 +29,18 @@ public final class SidecarFiles {
 
     /** @param modJars every loaded mod's jar or unpacked folder, in load order */
     public static Sidecars load(List<Path> modJars, Path dataDir, HostLog log) {
+        return load(modJars, dataDir, log, p -> true);
+    }
+
+    /** {@link #load(List, Path, HostLog)}, skipping presets whose {@code permission} the game doesn't know. */
+    public static Sidecars load(List<Path> modJars, Path dataDir, HostLog log, java.util.function.Predicate<String> knowsPermission) {
         Sidecars out = new Sidecars();
         for (Path jar : modJars) {
             String source = jar.getFileName() + "!/" + ENTRY;
             try {
                 String text = readBundled(jar, ENTRY);
                 if (text != null) {
-                    Sidecar s = read(text, source, log);
+                    Sidecar s = read(text, source, log, knowsPermission);
                     if (s != null) out.addFromMod(s);
                 }
             } catch (IOException e) {
@@ -51,7 +56,7 @@ public final class SidecarFiles {
                 for (Path f : files) sorted.add(f);
                 sorted.sort(Comparator.comparing(p -> p.getFileName().toString()));
                 for (Path f : sorted) {
-                    Sidecar s = read(Files.readString(f, StandardCharsets.UTF_8), "sidecars/" + f.getFileName(), log);
+                    Sidecar s = read(Files.readString(f, StandardCharsets.UTF_8), "sidecars/" + f.getFileName(), log, knowsPermission);
                     if (s != null) out.addFromOwner(s);
                 }
             } catch (IOException e) {
@@ -61,8 +66,8 @@ public final class SidecarFiles {
         return out;
     }
 
-    private static Sidecar read(String text, String source, HostLog log) {
-        MacroReader.Result<Sidecar> r = SidecarReader.readText(text);
+    private static Sidecar read(String text, String source, HostLog log, java.util.function.Predicate<String> knowsPermission) {
+        MacroReader.Result<Sidecar> r = SidecarReader.readText(text, knowsPermission);
         if (!r.ok()) {
             log.warn(String.format("[CommandDeck] Rejected sidecar %s: %s", source, r.problem().message()));
             return null;

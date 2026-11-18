@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0 (2026-11-14)
+
+Tested on Hytale server 0.7.7.
+
+- **More conditions:** the game mode, how you're moving (sprinting, gliding, swimming, crouching, in the air, on the ground, climbing and more), how long since you last fought, whether you're alive, how many players are online, whether you have a permission, and the light where you stand. Zones can be asked by kind: any cave, any dungeon.
+- **Hytale's own conditions:** game flags, reputation with a group, the moon's phase, and the memories you've recorded.
+- **Conditions about any creature,** not only players. A check that only makes sense for players (game mode, permissions, reputation, memories) is "unknown" for a creature.
+- **`/deck work` (operators):** lists other mods' long jobs, with their progress, time used and longest step, and pauses, resumes or stops them.
+- **New settings for those jobs:** `WorkBudgetMs` (default 4), `WorkBudgetMinMs` (0.5), `WorkMaxJobs` (64), `WorkMaxJobsPerOwner` (16), `WorkWorkerThreads` (1), `WorkWorkerQueue` (8) and `WorkStrict` (off, for testing).
+- **For mod authors:** two more shared libraries ship inside the jar.
+  - **The work slicer** (`hledjolf.work.api` 1.0) runs long jobs on the game's thread a slice at a time, inside a shared budget per tick, so the server keeps its tick rate. Pure arithmetic over copied data can run on worker threads instead.
+  - **Power ratings** (`hledjolf.power.api` 1.0) rate items, effects and rewards on Game Tactics Analysis's power scale. Every installed item, other mods' included, is rated from the game's own data when the server starts and on `/deck reload`, in well under a tenth of a second.
+  - The condition library is now at 1.1.
+
 ## 1.2.0 (2026-11-06)
 
 Tested on Hytale server 0.7.6.

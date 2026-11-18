@@ -5,7 +5,8 @@
   "sections": [
     { "id": "access", "label": "Access", "description": "Who may use CommandDeck. The game still checks every command as the player who runs it." },
     { "id": "limits", "label": "Macro limits", "description": "Every run, from the window, /deck or another mod, keeps to these." },
-    { "id": "sending", "label": "Sending commands" }
+    { "id": "sending", "label": "Sending commands" },
+    { "id": "work", "label": "Background work", "description": "Long jobs from other mods (maps, searches, caches) run a slice at a time on each world's tick, inside this budget, so the server keeps its tick rate." }
   ],
   "keys": {
     "Enabled": {
@@ -122,6 +123,76 @@
       "min": 1,
       "max": 600,
       "default": 10,
+      "restart": false
+    },
+    "WorkBudgetMs": {
+      "label": "Time per tick for jobs (ms)",
+      "description": "The most time every mod's jobs together may take in one tick of one world. A tick is 33 ms.",
+      "section": "work",
+      "type": "float",
+      "min": 0.2,
+      "max": 33,
+      "step": 0.5,
+      "default": 4,
+      "restart": false
+    },
+    "WorkBudgetMinMs": {
+      "label": "Least time per tick for jobs (ms)",
+      "description": "When the server falls behind, the jobs' time is halved each late tick, down to this.",
+      "section": "work",
+      "type": "float",
+      "min": 0.2,
+      "max": 33,
+      "step": 0.1,
+      "default": 0.5,
+      "restart": false
+    },
+    "WorkMaxJobs": {
+      "label": "Jobs at once",
+      "description": "How many jobs may wait or run at the same time, from every mod together.",
+      "section": "work",
+      "type": "int",
+      "min": 1,
+      "max": 1000,
+      "default": 64,
+      "restart": false
+    },
+    "WorkMaxJobsPerOwner": {
+      "label": "Jobs at once per mod",
+      "description": "How many jobs one mod may have waiting or running at the same time.",
+      "section": "work",
+      "type": "int",
+      "min": 1,
+      "max": 1000,
+      "default": 16,
+      "restart": false
+    },
+    "WorkWorkerThreads": {
+      "label": "Worker threads for jobs",
+      "description": "Threads that do jobs' arithmetic away from the game, shared by every mod, at low priority. Each can take one CPU core. On a 2-core machine consider 0.",
+      "section": "work",
+      "type": "int",
+      "min": 0,
+      "max": 4,
+      "default": 1,
+      "restart": false
+    },
+    "WorkWorkerQueue": {
+      "label": "Jobs' arithmetic waiting at once",
+      "description": "How many pieces of arithmetic may wait for a worker thread, from every mod together. Each holds a copy of what it works on, so this caps that memory.",
+      "section": "work",
+      "type": "int",
+      "min": 1,
+      "max": 64,
+      "default": 8,
+      "restart": false
+    },
+    "WorkStrict": {
+      "label": "Strict jobs (for testing)",
+      "description": "A job step that runs 0.2 ms or more past its time fails its job. For mod authors' test servers: leave it off on a real server.",
+      "section": "work",
+      "type": "bool",
+      "default": false,
       "restart": false
     }
   }

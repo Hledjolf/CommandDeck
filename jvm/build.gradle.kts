@@ -8,3 +8,6 @@ dependencies {
     "implementation"(project(":core"))
     "implementation"(project(":window"))
 }
+
+// The window tests' fake session and line rules, for the driver's tests.
+dependencies { "testImplementation"(rootProject.project(":window").extensions.getByType<SourceSetContainer>()["test"].output) }

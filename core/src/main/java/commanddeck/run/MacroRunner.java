@@ -270,6 +270,8 @@ public final class MacroRunner {
         }
         if (r == null || r.answer() == ConditionPort.Answer.UNKNOWN) {
             String why = r == null || r.reason() == null ? "no reason given" : r.reason();
+            // An empty pointer is the condition itself, which "at <path>" already names.
+            if (why.startsWith(": ")) why = why.substring(2);
             finish(End.ERROR, "condition_unknown", "The " + l.type() + " condition at " + leaf.path() + " couldn't be answered: " + why,
                 tick, pointAt(leaf));
             return false;

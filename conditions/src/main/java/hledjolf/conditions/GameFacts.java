@@ -8,7 +8,7 @@ import java.util.Set;
  * What a game tells the library, so the shared types are answered the same way on every game. The library does the
  * comparing, the registries and the logic; a game only reports facts. Ids here are the game's own, without the
  * {@code <game>:} prefix. Every method runs on the game's thread and gives null when the game can't tell, which
- * makes the condition UNKNOWN. A subject is the id {@link #subject} gave.
+ * makes the condition UNKNOWN. A subject is the id {@link #subject} gave: a player or, since 1.1, any entity.
  */
 public interface GameFacts {
     /** The profile's game name, e.g. {@code hytale}. */
@@ -20,8 +20,11 @@ public interface GameFacts {
     /** The shared types this game answers ({@code all}, {@code any}, {@code not} and {@code counter} need no game). */
     Set<String> answers();
 
-    /** A loaded subject's id, from a player's name or an id; null when it isn't online or loaded. */
+    /** A loaded subject's id, from a player's name or any entity's id; null when it isn't online or loaded. */
     String subject(String nameOrId);
+
+    /** Whether the subject is a player (since 1.1: subjects may be any entity). */
+    default Boolean isPlayer(String subject) { return null; }
 
     /** Whether a player is connected, by name or id. */
     default Boolean online(String nameOrId) { return null; }
@@ -65,6 +68,37 @@ public interface GameFacts {
 
     /** What the subject wears, empty for nothing. */
     default List<String> worn(String subject) { return null; }
+
+    // ---- since 1.1 ----------------------------------------------------------------------------------------------
+
+    /** The player's game mode, the game's own id; null for an entity that isn't a player. */
+    default String gameMode(String subject) { return null; }
+
+    /**
+     * How the subject is moving now: the shared states it's in ({@code sprinting}, {@code gliding}, {@code swimming},
+     * {@code crouching}, {@code in_air}, {@code on_ground}) and the game's own, as game ids ({@code hytale:Climbing}).
+     */
+    default Set<String> movement(String subject) { return null; }
+
+    /** Every movement state {@link #movement} can report, shared and the game's own; a state outside it is UNKNOWN. */
+    default Set<String> movementStates() { return Set.of(); }
+
+    /** Seconds since the subject last dealt or took combat damage; infinity if it never has. */
+    default Double secondsSinceCombat(String subject) { return null; }
+
+    /** The game's own out-of-combat delay where the subject is, in seconds. */
+    default Double combatDelaySeconds(String subject) { return null; }
+
+    default Boolean alive(String subject) { return null; }
+
+    /** Players on the server, or in that world. */
+    default Long playersOnline(String world) { return null; }
+
+    /** The game's own permission check; null for an entity that isn't a player. */
+    default Boolean hasPermission(String subject, String permission) { return null; }
+
+    /** The light where the subject stands, in percent of the game's brightest: {@code any}, {@code sky} or {@code block}. */
+    default Double light(String subject, String kind) { return null; }
 
     /**
      * An entity: its id (as owner sources get it), its kind (the game's own id for what it is: a Hytale NPC role, or

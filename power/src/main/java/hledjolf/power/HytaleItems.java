@@ -1,0 +1,241 @@
+package hledjolf.power;
+
+import hledjolf.power.api.EffectDescription;
+import hledjolf.power.api.Rating;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Rates every installed Hytale item at run time, by the scale's method (its reward-power generator, ported):
+ * <ol>
+ * <li>a declared rating: none until the shared loader;</li>
+ * <li>armor by effective health against the iron piece of its slot, scaled to a full set; weapons by their total
+ * damage against the iron weapon of their family. Grades are rounded to 2 places, as the scale publishes them;</li>
+ * <li>consumables and anything else that applies effects: the sum of their effects' deltas, flagged
+ * {@link Rating#EFFECT}, with no zone (a delta isn't a level);</li>
+ * <li>materials and tools: a vanilla one keeps the table's zone; a mod's has none until it can declare one (placing
+ * them by recipes alone was tried and dropped, CD-115);</li>
+ * <li>anything else: unrated, with the reason.</li>
+ * </ol>
+ * A vanilla item is then held to the scale's table: when its rating differs, the difference is recorded, and where the
+ * table has points they're used. Where it has none, the run-time rating stands. A vanilla item keeps the table's zone
+ * (the scale places items by where they're found, which the game can't tell at run time) and its anomaly flag. Other
+ * items get their zone from their points.
+ */
+public final class HytaleItems {
+    private HytaleItems() {}
+
+    /** Hytale's armor slots, for the iron set. */
+    static final List<String> SLOTS = List.of("Head", "Chest", "Hands", "Legs");
+    /** A grade the method gives a set whose resistance reaches 100%, as the scale's generator does. */
+    static final double CLIFF_GRADE = 999;
+
+    /**
+     * One rated item.
+     *
+     * @param kind armor, weapon, consumable, tool, material or other
+     * @param rating the rating {@code rateItem} answers
+     * @param fresh the method's own rating, before the table's safety net
+     * @param grade an armor piece's or a weapon's grade, as rated, or null
+     */
+    public record Rated(ItemStats stats, String kind, Rating rating, Rating fresh, Double grade) {}
+
+    /**
+     * A vanilla item whose run-time rating differs from the scale's table.
+     *
+     * @param tableUsed true when the table's points replaced the run-time rating; false when the table has none, so
+     *     the run-time rating stands
+     */
+    public record Mismatch(String id, String kind, Double runTime, Double table, String why, boolean tableUsed) {}
+
+    /**
+     * A rating pass.
+     *
+     * @param vanillaNotInTable vanilla items the table doesn't have (the game is newer than the table)
+     */
+    public record Pass(Map<String, Rated> items, List<Mismatch> mismatches, int vanilla, int mod, int vanillaNotInTable, long nanos) {}
+
+    /** The scale generator's kinds, in its order. */
+    public static String kind(ItemStats s) {
+        if (s.armor() != null) return "armor";
+        if (s.weapon() && s.damage() != null && s.damage() > 0) return "weapon";
+        List<String> c = s.categories();
+        if (c.contains("Items.Potions") || c.contains("Items.Foods") || s.consumable()) return "consumable";
+        if (s.tool() || c.contains("Items.Tools")) return "tool";
+        String prefix = s.id().split("_", 2)[0];
+        boolean block = false;
+        for (String x : c) block |= x.startsWith("Blocks.") || x.equals("Items.Ingredients");
+        if (block || Set.of("Ingredient", "Ore", "Rock", "Wood", "Soil", "Plant", "Rubble").contains(prefix) || !s.resourceTypes().isEmpty()) {
+            return "material";
+        }
+        return "other";
+    }
+
+    /** A weapon's family from its id ({@code Weapon_Sword_Iron} is a Sword), or null. */
+    static String family(String id) {
+        String[] parts = id.split("_");
+        return parts.length > 2 ? parts[1] : null;
+    }
+
+    /** The iron references the method grades against, from the game's own iron items. */
+    static final class References {
+        final Map<String, ItemStats.Armor> ironArmor = new HashMap<>();
+        final Map<String, Double> ironWeapon = new HashMap<>();
+        double ironPhysical;
+        double ironHealth;
+
+        References(Map<String, ItemStats> byId, HytaleTable table) {
+            for (String slot : SLOTS) {
+                ItemStats s = byId.get("Armor_Iron_" + slot);
+                ItemStats.Armor a = s != null && s.vanilla() && s.armor() != null ? s.armor() : null;
+                if (a == null) { // the game lost its iron piece: the table's
+                    HytaleTable.Item t = table.item("Armor_Iron_" + slot);
+                    if (t != null) a = new ItemStats.Armor(slot, t.physical(), t.health());
+                }
+                if (a == null) continue;
+                ironArmor.put(slot, a);
+                ironPhysical += a.physical();
+                ironHealth += a.health();
+            }
+            for (ItemStats s : byId.values()) {
+                String f = family(s.id());
+                if (s.vanilla() && f != null && s.id().equals("Weapon_" + f + "_Iron") && s.weapon() && s.damage() != null && s.damage() > 0) {
+                    ironWeapon.put(f, s.damage());
+                }
+            }
+        }
+    }
+
+    /** A piece's grade: the set it stands for (each slot scaled like it) against the iron set; null without an iron piece in its slot. */
+    static Double armorGrade(ItemStats.Armor a, References r, HytaleTable table) {
+        ItemStats.Armor iron = a.slot() == null ? null : r.ironArmor.get(a.slot());
+        if (iron == null || iron.physical() <= 0 || iron.health() <= 0) return null;
+        double physical = r.ironPhysical * (a.physical() / iron.physical());
+        double health = r.ironHealth * (a.health() / iron.health());
+        if (physical >= 1.0) return CLIFF_GRADE;
+        double ehp = (table.baseHp() + health) / Math.max(1e-9, 1.0 - physical);
+        double ironEhp = (table.baseHp() + r.ironHealth) / Math.max(1e-9, 1.0 - r.ironPhysical);
+        return Method.round(Method.steps(ehp / ironEhp), 2);
+    }
+
+    /** The method's own rating of one item, with its zone from its points. */
+    static Rated fresh(ItemStats s, References r, HytaleTable table, EffectRater effects, String version) {
+        String kind = kind(s);
+        Double grade = null;
+        Double points = null;
+        Set<String> flags = new HashSet<>();
+        String reason = null;
+        switch (kind) {
+            case "armor":
+                grade = armorGrade(s.armor(), r, table);
+                if (grade == null) reason = "no iron armor in its slot (" + s.armor().slot() + ") to compare with";
+                break;
+            case "weapon": {
+                String f = family(s.id());
+                Double iron = f == null ? null : r.ironWeapon.get(f);
+                if (iron == null) reason = "no iron " + (f == null ? "weapon of its family" : f) + " to compare with";
+                else grade = Method.round(Method.steps(s.damage() / iron), 2);
+                break;
+            }
+            default:
+                if (!s.effects().isEmpty()) {
+                    double sum = 0;
+                    for (EffectDescription e : s.effects()) {
+                        Rating er = effects.rate(e);
+                        if (er.has(Rating.CLIFF)) {
+                            flags.add(Rating.CLIFF);
+                            reason = "an effect is " + er.reason();
+                        } else if (er.points() == null) {
+                            reason = "an effect is unrated: " + er.reason();
+                        } else {
+                            sum += er.points();
+                        }
+                    }
+                    if (reason == null) {
+                        points = sum;
+                        flags.add(Rating.EFFECT);
+                    }
+                } else {
+                    reason = kind.equals("consumable") ? "a consumable with no effects the method rates"
+                            : "a material, tool or other: no points";
+                }
+        }
+        if (grade != null) points = Scale.hytaleItemPoints(grade, table.prOffset());
+        // An effect item's points are a delta, not a level: no zone from them.
+        Integer zone = points == null || flags.contains(Rating.EFFECT) ? null : table.zoneForPoints(points);
+        return new Rated(s, kind, new Rating(points, zone, flags, points == null ? reason : null, version), null, grade);
+    }
+
+    /** Rates every item: the method, then the table's safety net for vanilla items. */
+    public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects) {
+        long start = System.nanoTime();
+        Map<String, ItemStats> byId = new LinkedHashMap<>();
+        for (ItemStats s : items) byId.put(s.id(), s);
+        References refs = new References(byId, table);
+        Map<String, Rated> out = new LinkedHashMap<>();
+        List<Mismatch> mismatches = new ArrayList<>();
+        int vanilla = 0, mod = 0, notInTable = 0;
+        String version = table.scaleVersion();
+        for (ItemStats s : byId.values()) {
+            Rated f = fresh(s, refs, table, effects, version);
+            HytaleTable.Item t = s.vanilla() ? table.item(s.id()) : null;
+            if (s.vanilla()) vanilla++;
+            else mod++;
+            if (t == null) {
+                if (s.vanilla()) notInTable++;
+                Rating r = f.rating();
+                if (r.points() == null) {
+                    Set<String> flags = new HashSet<>(r.flags());
+                    flags.add(Rating.UNRATED);
+                    String reason = r.reason();
+                    if (reason != null && reason.startsWith("a material")) reason += ", and no zone until its mod declares one";
+                    r = new Rating(null, null, flags, reason, version);
+                }
+                out.put(s.id(), new Rated(s, f.kind(), r, f.rating(), f.grade()));
+                continue;
+            }
+            Double runTime = f.rating().points();
+            Double tablePoints = table.itemPoints(s.id());
+            Double points = runTime;
+            Double grade = f.grade();
+            boolean same = runTime == null ? tablePoints == null : tablePoints != null && Math.abs(runTime - tablePoints) < 1e-6;
+            // The safety net holds only where the table has points: where it has none (0.1 doesn't rate effects, and
+            // some of its data lags the game), the run-time rating stands.
+            boolean useTable = !same && tablePoints != null;
+            if (!same) mismatches.add(new Mismatch(s.id(), f.kind(), runTime, tablePoints, why(f, t, table), useTable));
+            if (useTable) {
+                points = tablePoints;
+                grade = t.grade();
+            }
+            Set<String> flags = new HashSet<>();
+            if (table.anomaly(s.id()) != null) flags.add(Rating.ANOMALY);
+            if (!useTable && f.rating().has(Rating.EFFECT)) {
+                flags.add(Rating.EFFECT);
+                out.put(s.id(), new Rated(s, f.kind(), new Rating(points, null, flags, null, version), f.rating(), grade));
+                continue;
+            }
+            String reason = null;
+            if (points == null) {
+                reason = t.zone() == null ? "not in the vanilla world: neither points nor zone" : f.rating().reason() + ": placed by zone only";
+                if (t.zone() == null) flags.add(Rating.UNRATED);
+            }
+            out.put(s.id(), new Rated(s, f.kind(), new Rating(points, t.zone(), flags, reason, version), f.rating(), grade));
+        }
+        return new Pass(out, mismatches, vanilla, mod, notInTable, System.nanoTime() - start);
+    }
+
+    /** Why a vanilla item's rating differs from the table, in a few words. */
+    private static String why(Rated f, HytaleTable.Item t, HytaleTable table) {
+        Double rp = f.rating().points();
+        if (!f.kind().equals(t.kind())) return "kind " + f.kind() + ", the table's " + t.kind();
+        if (rp != null && t.grade() == null) return "the table has no points; the run-time rating stands";
+        if (rp == null) return "no points at run time: " + f.rating().reason();
+        return String.format(java.util.Locale.ROOT, "grade %+.2f, the table's %+.2f", f.grade(), t.grade());
+    }
+}

@@ -2,6 +2,7 @@ package commanddeck.hytale;
 
 import commanddeck.json.Json;
 import commanddeck.macro.Limits;
+import hledjolf.work.WorkService;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,6 +21,7 @@ final class Settings {
     private int commandTimeoutSeconds = 10;
     private int conditionBudgetMs = 2;
     private Limits limits = Limits.DEFAULTS;
+    private WorkService.Limits workLimits = WorkService.Limits.DEFAULTS;
 
     boolean enabled() {
         return enabled;
@@ -45,6 +47,11 @@ final class Settings {
 
     Limits limits() {
         return limits;
+    }
+
+    /** The work slicer's budget (microseconds) and job limits. */
+    WorkService.Limits workLimits() {
+        return workLimits;
     }
 
     /** Reads the file, writing it first if it doesn't exist. Returns a problem for the log, or null. */
@@ -77,6 +84,16 @@ final class Settings {
             integer(m, "MaxRunningForConsole", d.maxRunningConsole(), 1, 100, warnings),
             integer(m, "MaxNodes", d.maxNodes(), 100, 1_000_000, warnings));
         conditionBudgetMs = integer(m, "ConditionBudgetMs", 2, 1, 50, warnings);
+        WorkService.Limits w = WorkService.Limits.DEFAULTS;
+        long budget = micros(m, "WorkBudgetMs", w.budgetMicros(), 200, 33_000, warnings);
+        long least = micros(m, "WorkBudgetMinMs", w.budgetMinMicros(), 200, 33_000, warnings);
+        if (least > budget) {
+            warnings.append("WorkBudgetMinMs is more than WorkBudgetMs; using WorkBudgetMs for both. ");
+            least = budget;
+        }
+        workLimits = new WorkService.Limits(budget, least, integer(m, "WorkMaxJobs", w.maxJobs(), 1, 1000, warnings),
+            integer(m, "WorkMaxJobsPerOwner", w.maxJobsPerOwner(), 1, 1000, warnings), bool(m, "WorkStrict", false, warnings),
+            integer(m, "WorkWorkerThreads", w.workerThreads(), 0, 4, warnings), integer(m, "WorkWorkerQueue", w.workerQueue(), 1, 64, warnings));
         return warnings.length() == 0 ? null : warnings.toString().trim();
     }
 
@@ -94,6 +111,13 @@ final class Settings {
         m.put("MaxRunningForConsole", (long) limits.maxRunningConsole());
         m.put("MaxNodes", (long) limits.maxNodes());
         m.put("ConditionBudgetMs", (long) conditionBudgetMs);
+        m.put("WorkBudgetMs", workLimits.budgetMicros() / 1000.0);
+        m.put("WorkBudgetMinMs", workLimits.budgetMinMicros() / 1000.0);
+        m.put("WorkMaxJobs", (long) workLimits.maxJobs());
+        m.put("WorkMaxJobsPerOwner", (long) workLimits.maxJobsPerOwner());
+        m.put("WorkStrict", workLimits.strict());
+        m.put("WorkWorkerThreads", (long) workLimits.workerThreads());
+        m.put("WorkWorkerQueue", (long) workLimits.workerQueue());
         return m;
     }
 
@@ -102,6 +126,19 @@ final class Settings {
         if (v == null) return def;
         if (v instanceof Boolean b) return b;
         warnings.append(key).append(" should be true or false; using ").append(def).append(". ");
+        return def;
+    }
+
+    /** Milliseconds, whole or not, as whole microseconds. */
+    private static long micros(Map<String, Object> m, String key, long def, long min, long max, StringBuilder warnings) {
+        Object v = m.get(key);
+        if (v == null) return def;
+        if (v instanceof Number n) {
+            long us = Math.round(n.doubleValue() * 1000);
+            if (us >= min && us <= max) return us;
+        }
+        warnings.append(key).append(" should be a number of milliseconds from ").append(min / 1000.0).append(" to ")
+            .append(max / 1000.0).append("; using ").append(def / 1000.0).append(". ");
         return def;
     }
 

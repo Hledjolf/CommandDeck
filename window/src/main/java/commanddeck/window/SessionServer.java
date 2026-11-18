@@ -4,11 +4,15 @@ import static commanddeck.window.SessionCodec.message;
 
 import commanddeck.api.RunStatus;
 import commanddeck.command.ArgType;
+import commanddeck.command.CommandCatalog;
+import commanddeck.command.CommandInfo;
 import commanddeck.macro.Macro;
 import commanddeck.window.MacroShelf.Scope;
 import commanddeck.window.SessionCodec.Message;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The deck's end of a window session drawn elsewhere: reads a request, answers it from a {@link DeckSession}
@@ -49,6 +53,16 @@ public final class SessionServer {
                 return session.onlinePlayers();
             case "mayRun":
                 return session.mayRun((String) m.get("command"));
+            case "mayRunAll": {
+                Map<String, Object> out = new LinkedHashMap<>();
+                CommandCatalog cat = session.catalog();
+                if (cat == null) return out;
+                for (CommandInfo c : cat.commands()) {
+                    Boolean may = session.mayRun(c.name());
+                    if (may != null) out.put(c.name(), may);
+                }
+                return out;
+            }
             case "tokens":
                 return session.tokens((String) m.get("command"), ((Number) m.get("form")).intValue(), (String) m.get("arg"));
             case "isList":

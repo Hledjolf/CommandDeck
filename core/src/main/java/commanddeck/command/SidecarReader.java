@@ -41,8 +41,13 @@ public final class SidecarReader {
     private SidecarReader() {}
 
     public static MacroReader.Result<Sidecar> read(Object json) {
+        return read(json, p -> true);
+    }
+
+    /** {@link #read(Object)}, skipping a preset whose {@code permission} the game doesn't know ({@code Game.knowsPermission}). */
+    public static MacroReader.Result<Sidecar> read(Object json, java.util.function.Predicate<String> knowsPermission) {
         try {
-            return new MacroReader.Result<>(sidecar(json), null);
+            return new MacroReader.Result<>(sidecar(json, knowsPermission), null);
         } catch (Checked.Invalid e) {
             return new MacroReader.Result<>(null, Problem.invalid(e.pointer, e.getMessage()));
         } catch (PresetRefused e) {
@@ -52,13 +57,18 @@ public final class SidecarReader {
 
     /** {@link #read} from JSON text; a syntax error is {@code invalid} at the top. */
     public static MacroReader.Result<Sidecar> readText(String text) {
+        return readText(text, p -> true);
+    }
+
+    /** {@link #readText(String)} with {@link #read(Object, java.util.function.Predicate)}'s permission check. */
+    public static MacroReader.Result<Sidecar> readText(String text, java.util.function.Predicate<String> knowsPermission) {
         Object json;
         try {
             json = Json.parse(text);
         } catch (Json.ParseException e) {
             return new MacroReader.Result<>(null, Problem.invalid("", "Not valid JSON: " + e.getMessage()));
         }
-        return read(json);
+        return read(json, knowsPermission);
     }
 
     /** A preset's macro problem, carried out of the reader. */
@@ -72,7 +82,7 @@ public final class SidecarReader {
         }
     }
 
-    private static Sidecar sidecar(Object json) {
+    private static Sidecar sidecar(Object json, java.util.function.Predicate<String> knowsPermission) {
         Map<String, Object> m = object(json, "");
         only(m, DOC_KEYS, "");
         // Commands and presets are checked one by one below, so a bad number skips only its entry.
@@ -104,7 +114,11 @@ public final class SidecarReader {
             List<Object> raw = array(m.get("presets"), "/presets");
             for (int i = 0; i < raw.size(); i++) {
                 try {
-                    presets.add(preset(raw.get(i), "/presets/" + i, MacroReader.minor(version)));
+                    Preset p = preset(raw.get(i), "/presets/" + i, MacroReader.minor(version));
+                    if (p.permission() != null && !knowsPermission.test(p.permission())) {
+                        throw new Checked.Invalid("/presets/" + i + "/permission", MacroReader.unknownPermission(p.permission()));
+                    }
+                    presets.add(p);
                 } catch (Checked.Invalid e) {
                     skipped.add(Problem.invalid(e.pointer, e.getMessage()));
                 } catch (PresetRefused e) {

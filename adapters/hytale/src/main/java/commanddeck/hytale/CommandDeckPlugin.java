@@ -5,6 +5,7 @@ import com.hypixel.hytale.server.core.command.system.CommandSender;
 import com.hypixel.hytale.server.core.console.ConsoleSender;
 import com.hypixel.hytale.server.core.event.events.BootEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerDisconnectEvent;
+import com.hypixel.hytale.server.core.universe.world.events.RemoveWorldEvent;
 import com.hypixel.hytale.server.core.permissions.PermissionsModule;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
@@ -59,6 +60,9 @@ public final class CommandDeckPlugin extends JavaPlugin {
     /** The shared condition library this process hosts, and its port for macros' loops. */
     private hledjolf.conditions.Library conditionLibrary;
     private HytaleConditions conditions;
+    /** The shared work slicer this process hosts. */
+    private HytaleWork work;
+    private hledjolf.power.PowerService power;
     private LockedDeck deck;
     private volatile CommandCatalog catalog;
     private volatile HytaleCommands commands;
@@ -118,6 +122,21 @@ public final class CommandDeckPlugin extends JavaPlugin {
             getLogger().atWarning().log("[CommandDeck] Another condition library is already installed; loops use their own");
         }
         conditions = new HytaleConditions(conditionLibrary);
+        getLogger().atInfo().log("[CommandDeck] conditions: %s", HytaleOwnTypes.register(conditionLibrary));
+        // The work slicer too: one scheduler per world, ticked from inside each world's tick.
+        work = new HytaleWork(getLogger());
+        if (!hledjolf.work.api.Installed.install(work.service)) {
+            getLogger().atWarning().log("[CommandDeck] Another work slicer is already installed");
+        }
+        getEntityStoreRegistry().registerSystem(new HytaleWork.Ticker(work.service, getLogger()));
+        // And the power ratings: the scale's tables are in the jar, so they're ready before the assets load.
+        hledjolf.power.HytaleTable powerTable = hledjolf.power.HytaleTable.load();
+        power = new hledjolf.power.PowerService(powerTable, new HytalePower(new HytaleFacts()));
+        if (!hledjolf.power.api.Installed.install(power)) {
+            getLogger().atWarning().log("[CommandDeck] Other power ratings are already installed");
+        }
+        getLogger().atInfo().log("[CommandDeck] power ratings: scale %s, %d vanilla items (stats from Hytale %s)",
+            powerTable.scaleVersion(), powerTable.items().size(), powerTable.itemsFrom());
         game.useConditions(conditions);
         macros.useConditions(() -> conditions);
         deck = new LockedDeck(new DeckService(game, macros, () -> catalog, runLog, System::currentTimeMillis));
@@ -132,7 +151,12 @@ public final class CommandDeckPlugin extends JavaPlugin {
         PermissionsModule.registerPermission(HytaleGame.HEAL);
         getCommandRegistry().registerCommand(new DeckCommand(this));
         getEventRegistry().register(BootEvent.class, e -> boot());
-        getEventRegistry().register(PlayerDisconnectEvent.class, e -> windows.remove(e.getPlayerRef().getUuid().toString()));
+        getEventRegistry().register(PlayerDisconnectEvent.class, e -> {
+            String id = e.getPlayerRef().getUuid().toString();
+            windows.remove(id);
+            work.service.playerLeft(id);
+        });
+        getEventRegistry().registerGlobal(RemoveWorldEvent.class, e -> work.service.worldClosed(e.getWorld().getName()));
     }
 
     private synchronized void boot() {
@@ -143,6 +167,7 @@ public final class CommandDeckPlugin extends JavaPlugin {
             getLogger().atWarning().withCause(e).log("[CommandDeck] Couldn't read the game's weathers, fluids and items for conditions");
         }
         String loaded = load();
+        ratePower();
         long stepNanos = 1_000_000_000L / TickingThread.TPS;
         if (ticker == null) ticker = HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(this::tick, stepNanos, stepNanos, TimeUnit.NANOSECONDS);
         getLogger().atInfo().log("[CommandDeck] ready (API %s): %s", Deck.API_VERSION, loaded);
@@ -150,6 +175,7 @@ public final class CommandDeckPlugin extends JavaPlugin {
 
     @Override
     protected synchronized void shutdown() {
+        if (work != null) work.service.shutdown();
         if (ticker != null) ticker.cancel(false);
         ticker = null;
         windows.clear();
@@ -167,6 +193,47 @@ public final class CommandDeckPlugin extends JavaPlugin {
         }
     }
 
+    /** Whether this start's vanilla mismatches have been listed in the log. */
+    private boolean powerListed;
+
+    /**
+     * Rates every installed item from the game's registry, and holds the vanilla ones to the scale's table: a vanilla
+     * item whose rating differs is logged once per start, and uses the table's points where the table has them. Kept
+     * until the next start or reload.
+     */
+    private void ratePower() {
+        try {
+            long start = System.nanoTime();
+            List<hledjolf.power.ItemStats> items = HytaleItemStats.read();
+            long read = System.nanoTime();
+            hledjolf.power.HytaleItems.Pass pass = power.rateRegistry(items);
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            int noTablePoints = 0;
+            for (hledjolf.power.HytaleItems.Mismatch m : pass.mismatches()) {
+                if (!m.tableUsed()) noTablePoints++;
+                // Each item once per start: a reload rates the same items again, and its summary line says how many.
+                if (!powerListed) getLogger().atInfo().log("[CommandDeck] power: %s (%s) rates %s at run time, the table %s (%s): %s",
+                    m.id(), m.kind(), points(m.runTime()), points(m.table()), m.why(), m.tableUsed() ? "the table's used" : "the run-time rating stands");
+            }
+            powerListed = true;
+            getLogger().atInfo().log("[CommandDeck] power ratings: %d items rated in %d ms (reading %d ms; %d vanilla, %d mod, %d vanilla not in the"
+                    + " table); %d vanilla mismatches, %d of them items the table gives no points (their run-time rating stands)",
+                pass.items().size(), ms, (read - start) / 1_000_000, pass.vanilla(), pass.mod(), pass.vanillaNotInTable(),
+                pass.mismatches().size(), noTablePoints);
+        } catch (RuntimeException e) {
+            getLogger().atWarning().withCause(e).log("[CommandDeck] Couldn't rate the game's items; the vanilla table answers");
+        }
+    }
+
+    private static String points(Double p) {
+        return p == null ? "no points" : String.format(java.util.Locale.ROOT, "%.1f", p);
+    }
+
+    /** The power ratings, for the scenarios. */
+    public hledjolf.power.PowerService power() {
+        return power;
+    }
+
     /** {@code /deck reload}: settings, sidecars, the command list and macros. Observers of runs end. */
     String reload() {
         String problem = settings.load(getDataDirectory().resolve("config.json"));
@@ -174,6 +241,7 @@ public final class CommandDeckPlugin extends JavaPlugin {
         applySettings();
         deck.clearObservers();
         String loaded = load();
+        ratePower();
         getLogger().atInfo().log("[CommandDeck] reloaded: %s", loaded);
         return "Reloaded: " + loaded + (problem == null ? "" : " Settings: " + problem);
     }
@@ -192,6 +260,7 @@ public final class CommandDeckPlugin extends JavaPlugin {
 
     private void applySettings() {
         deck.setLimits(settings.limits());
+        work.service.limits(settings.workLimits());
         deck.setEnabled(settings.enabled());
     }
 
@@ -366,6 +435,10 @@ public final class CommandDeckPlugin extends JavaPlugin {
 
     HytaleGame game() {
         return game;
+    }
+
+    hledjolf.work.WorkService work() {
+        return work.service;
     }
 
     FileMacros macros() {

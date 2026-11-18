@@ -20,6 +20,9 @@ import commanddeck.api.StepEvent;
 import commanddeck.api.StopPoint;
 import commanddeck.command.Preset;
 import commanddeck.macro.Macro;
+import hledjolf.work.WorkService;
+import hledjolf.work.api.JobHandle;
+import hledjolf.work.api.JobInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -126,6 +129,13 @@ final class DeckCommand extends AbstractAsyncCommand {
                     out.add(plugin.reload());
                 }
                 return;
+            case "work":
+                if (!plugin.game().isOperator(presser)) {
+                    out.add("Only operators can see and stop the server's jobs.");
+                } else {
+                    work(plugin.work(), args, out);
+                }
+                return;
             case "alive":
                 if (args.size() != 2) {
                     out.add("Usage: /deck alive <player>");
@@ -163,6 +173,61 @@ final class DeckCommand extends AbstractAsyncCommand {
         out.add("/deck list: what you can run, and your runs");
         out.add("/deck reload: read the sidecars, macros and settings again (operators)");
         out.add("/deck alive <player>: fails unless that player is online and alive, so a macro stops there");
+        out.add("/deck work: other mods' long jobs. /deck work pause|resume|stop <id>, /deck work stop all <mod> (operators)");
+    }
+
+    /** {@code /deck work}: the work slicer's jobs, and pausing, resuming and stopping them. */
+    static void work(WorkService work, List<String> args, List<String> out) {
+        String sub = args.size() < 2 ? "" : args.get(1).toLowerCase(java.util.Locale.ROOT);
+        if (sub.isEmpty()) {
+            List<JobInfo> jobs = work.jobs();
+            if (jobs.isEmpty()) {
+                out.add("No jobs.");
+                return;
+            }
+            out.add(jobs.size() + " job" + (jobs.size() == 1 ? "" : "s") + ":");
+            for (JobInfo j : jobs) {
+                StringBuilder b = new StringBuilder();
+                b.append('#').append(j.id()).append(' ').append(j.owner()).append(": ").append(j.name())
+                    .append(" (").append(j.priority().name().toLowerCase(java.util.Locale.ROOT)).append(", ")
+                    .append(j.state().name().toLowerCase(java.util.Locale.ROOT)).append(", ").append(j.world()).append(')');
+                if (j.progressDone() > 0 || j.progressTotal() > 0) {
+                    b.append(", ").append(j.progressDone()).append(j.progressTotal() >= 0 ? " of " + j.progressTotal() : "");
+                }
+                b.append(", ").append(ms(j.microsUsed())).append(" used, ").append(ms(j.microsRecent())).append(" in the last 100 ticks")
+                    .append(", longest step ").append(ms(j.longestStepMicros()));
+                if (j.microsWorker() > 0) b.append(", ").append(ms(j.microsWorker())).append(" on worker threads");
+                if (j.overruns() > 0) b.append(", ").append(j.overruns()).append(" step").append(j.overruns() == 1 ? "" : "s").append(" overran by 0.2 ms or more");
+                if (j.debtMicros() > 0) b.append(", sitting out ").append(ms(j.debtMicros())).append(" of overrun");
+                out.add(b.toString());
+            }
+            return;
+        }
+        if (sub.equals("stop") && args.size() == 4 && args.get(2).equalsIgnoreCase("all")) {
+            int n = work.stopAll(args.get(3), "stopped by an operator");
+            out.add(n == 0 ? args.get(3) + " has no jobs." : "Stopping " + n + " job" + (n == 1 ? "" : "s") + " of " + args.get(3) + ".");
+            return;
+        }
+        if (args.size() != 3 || !(sub.equals("pause") || sub.equals("resume") || sub.equals("stop"))) {
+            out.add("Usage: /deck work, /deck work pause|resume|stop <id>, or /deck work stop all <mod>");
+            return;
+        }
+        String id = args.get(2).startsWith("#") ? args.get(2).substring(1) : args.get(2);
+        JobHandle h = work.find(id);
+        if (h == null) {
+            out.add("There's no job #" + id + ".");
+            return;
+        }
+        switch (sub) {
+            case "pause" -> h.pause();
+            case "resume" -> h.resume();
+            default -> work.stop(id, "stopped by an operator");
+        }
+        out.add((sub.equals("stop") ? "Stopping" : sub.equals("pause") ? "Pausing" : "Resuming") + " job #" + id + " before its next step.");
+    }
+
+    private static String ms(long micros) {
+        return micros < 10_000 ? (micros / 10) / 100.0 + " ms" : micros / 1000 + " ms";
     }
 
     /**

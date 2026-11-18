@@ -9,7 +9,18 @@ import com.hypixel.hytale.server.core.asset.type.environment.config.Environment;
 import com.hypixel.hytale.server.core.asset.type.fluid.Fluid;
 import com.hypixel.hytale.server.core.asset.type.weather.config.Weather;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
+import com.hypixel.hytale.server.core.entity.damage.DamageDataComponent;
 import com.hypixel.hytale.server.core.entity.entities.Player;
+import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
+import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
+import com.hypixel.hytale.server.core.modules.time.TimeResource;
+import com.hypixel.hytale.server.core.permissions.PermissionsModule;
+import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
+import com.hypixel.hytale.server.core.universe.world.chunk.section.ChunkLightData;
+import com.hypixel.hytale.server.core.universe.world.chunk.section.EnvironmentSection;
+import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
+import com.hypixel.hytale.server.spawning.util.LightRangePredicate;
+import com.hypixel.hytale.protocol.MovementStates;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.inventory.container.ItemContainer;
@@ -38,9 +49,9 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * What Hytale tells the condition library. Subjects are players, by UUID or name. Every fact is read on the
- * subject's world thread; asked from any other thread, it gives null (UNKNOWN). {@link HytaleConditions} moves a
- * whole check onto that thread first.
+ * What Hytale tells the condition library. Subjects are players, by UUID or name, and (since conditions 1.1) any
+ * entity, by UUID. Every fact is read on the subject's world thread; asked from any other thread, it gives null
+ * (UNKNOWN). {@link HytaleConditions} moves a whole check onto that thread first.
  */
 final class HytaleFacts implements GameFacts {
     /** The day's light part: sunrise at 0.2 of the day (04:48), sunset at 0.8 (19:12), as {@code WorldTimeResource} has it. */
@@ -48,7 +59,14 @@ final class HytaleFacts implements GameFacts {
     static final double SUNSET = 0.8;
 
     private static final Set<String> ANSWERS = Set.of("item_count", "stat", "health", "time_of_day", "distance", "in_area",
-        "player_online", "is_night", "weather", "zone", "in_fluid", "near_fluid", "near_entity", "wielding", "wearing");
+        "player_online", "is_night", "weather", "zone", "in_fluid", "near_fluid", "near_entity", "wielding", "wearing",
+        "game_mode", "movement", "out_of_combat", "alive", "is_player", "players_online", "has_permission", "light_level");
+
+    /** The movement states Hytale reports: the shared ones, then its own, from {@link MovementStates}'s flags. */
+    static final Set<String> MOVEMENT = Set.of("sprinting", "gliding", "swimming", "crouching", "in_air", "on_ground",
+        "hytale:Idle", "hytale:Walking", "hytale:Running", "hytale:Jumping", "hytale:Flying", "hytale:Falling",
+        "hytale:Climbing", "hytale:Mantling", "hytale:Sliding", "hytale:Rolling", "hytale:Mounting", "hytale:Sitting",
+        "hytale:Sleeping", "hytale:InFluid");
 
     @Override public String game() { return "hytale"; }
     @Override public int dimensions() { return 3; }
@@ -75,7 +93,38 @@ final class HytaleFacts implements GameFacts {
     @Override
     public String subject(String nameOrId) {
         PlayerRef p = player(nameOrId);
-        return p == null ? null : p.getUuid().toString();
+        if (p != null) return p.getUuid().toString();
+        Located e = locate(nameOrId);
+        return e == null ? null : nameOrId.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Where a subject is: its world and entity, and its player when it is one. */
+    record Located(World world, Ref<EntityStore> ref, PlayerRef player) {}
+
+    /**
+     * A player by UUID or name, or any entity by UUID, in whichever world holds it. The entity lookup reads each
+     * world's UUID table, which is safe enough off its thread for finding the world; the facts are read on it.
+     */
+    static Located locate(String subject) {
+        PlayerRef p = player(subject);
+        if (p != null) {
+            World w = worldOf(p);
+            Ref<EntityStore> ref = p.getReference();
+            return w == null || ref == null ? null : new Located(w, ref, p);
+        }
+        UUID id;
+        try {
+            id = UUID.fromString(subject);
+        } catch (IllegalArgumentException | NullPointerException notUuid) {
+            return null;
+        }
+        Universe u = Universe.get();
+        if (u == null) return null;
+        for (World w : u.getWorlds().values()) {
+            Ref<EntityStore> ref = w.getEntityStore().getRefFromUUID(id);
+            if (ref != null) return new Located(w, ref, null);
+        }
+        return null;
     }
 
     @Override
@@ -84,24 +133,147 @@ final class HytaleFacts implements GameFacts {
     }
 
     /** Reads from a subject's entity on its world thread; null when it can't. */
-    private static <T> T read(String subject, Function<Here, T> f) {
-        PlayerRef p = player(subject);
-        World w = worldOf(p);
-        if (w == null || !w.isInThread()) return null;
-        Ref<EntityStore> ref = p.getReference();
-        if (ref == null || !ref.isValid()) return null;
+    static <T> T read(String subject, Function<Here, T> f) {
+        Located at = locate(subject);
+        if (at == null || !at.world().isInThread()) return null;
+        Ref<EntityStore> ref = at.ref();
+        if (!ref.isValid()) return null;
         try {
-            return f.apply(new Here(p, w, ref, ref.getStore()));
+            return f.apply(new Here(at.player(), at.world(), ref, ref.getStore()));
         } catch (RuntimeException e) {
             return null;
         }
     }
 
-    private record Here(PlayerRef player, World world, Ref<EntityStore> ref, Store<EntityStore> store) {
+    /** A subject on its world thread; {@code player} is null for an entity that isn't one. */
+    record Here(PlayerRef player, World world, Ref<EntityStore> ref, Store<EntityStore> store) {
         org.joml.Vector3d position() {
             TransformComponent t = store.getComponent(ref, TransformComponent.getComponentType());
             return t == null ? null : t.getPosition();
         }
+    }
+
+    // ---- since conditions 1.1 -----------------------------------------------------------------------------------
+
+    @Override
+    public Boolean isPlayer(String subject) {
+        return read(subject, h -> h.store().getComponent(h.ref(), Player.getComponentType()) != null);
+    }
+
+    @Override
+    public String gameMode(String subject) {
+        return read(subject, h -> {
+            Player p = h.store().getComponent(h.ref(), Player.getComponentType());
+            return p == null || p.getGameMode() == null ? null : p.getGameMode().name();
+        });
+    }
+
+    @Override
+    public Set<String> movementStates() {
+        return MOVEMENT;
+    }
+
+    @Override
+    public Set<String> movement(String subject) {
+        return read(subject, h -> {
+            MovementStatesComponent c = h.store().getComponent(h.ref(), MovementStatesComponent.getComponentType());
+            MovementStates m = c == null ? null : c.getMovementStates();
+            if (m == null) return null;
+            Set<String> out = new LinkedHashSet<>();
+            if (m.sprinting) out.add("sprinting");
+            if (m.gliding) out.add("gliding");
+            if (m.swimming) out.add("swimming");
+            if (m.crouching || m.forcedCrouching) out.add("crouching");
+            out.add(m.onGround ? "on_ground" : "in_air");
+            if (m.idle) out.add("hytale:Idle");
+            if (m.walking) out.add("hytale:Walking");
+            if (m.running) out.add("hytale:Running");
+            if (m.jumping) out.add("hytale:Jumping");
+            if (m.flying) out.add("hytale:Flying");
+            if (m.falling) out.add("hytale:Falling");
+            if (m.climbing) out.add("hytale:Climbing");
+            if (m.mantling) out.add("hytale:Mantling");
+            if (m.sliding) out.add("hytale:Sliding");
+            if (m.rolling) out.add("hytale:Rolling");
+            if (m.mounting) out.add("hytale:Mounting");
+            if (m.sitting) out.add("hytale:Sitting");
+            if (m.sleeping) out.add("hytale:Sleeping");
+            if (m.inFluid) out.add("hytale:InFluid");
+            return out;
+        });
+    }
+
+    /** As {@code OutOfCombatCondition}: the time since {@code DamageDataComponent}'s last combat action, by the world's clock. */
+    @Override
+    public Double secondsSinceCombat(String subject) {
+        return read(subject, h -> {
+            TimeResource t = h.store().getResource(TimeResource.getResourceType());
+            if (t == null) return null;
+            // An entity that has never fought has no damage record yet (measured on a fresh NPC).
+            DamageDataComponent d = h.store().getComponent(h.ref(), DamageDataComponent.getComponentType());
+            java.time.Instant last = d == null ? null : d.getLastCombatAction();
+            // Never in combat is Instant.MIN (measured), too far back for a Duration.
+            if (last == null || last.equals(java.time.Instant.MIN)) return Double.POSITIVE_INFINITY;
+            java.time.Instant now = t.getNow();
+            return (double) (now.getEpochSecond() - last.getEpochSecond()) + (now.getNano() - last.getNano()) / 1e9;
+        });
+    }
+
+    @Override
+    public Double combatDelaySeconds(String subject) {
+        return read(subject, h -> h.world().getGameplayConfig().getCombatConfig().getOutOfCombatDelay().toMillis() / 1000.0);
+    }
+
+    /** As {@code AliveCondition}: alive unless the entity carries a {@code DeathComponent}. */
+    @Override
+    public Boolean alive(String subject) {
+        return read(subject, h -> !h.store().getArchetype(h.ref()).contains(DeathComponent.getComponentType()));
+    }
+
+    @Override
+    public Long playersOnline(String world) {
+        Universe u = Universe.get();
+        if (u == null) return null;
+        if (world == null) return (long) u.getPlayers().size();
+        World w = u.getWorld(world);
+        return w == null ? null : (long) w.getPlayerRefs().size();
+    }
+
+    @Override
+    public Boolean hasPermission(String subject, String permission) {
+        return read(subject, h -> {
+            if (h.player() == null) return null;
+            PermissionsModule perms = PermissionsModule.get();
+            return perms == null ? null : perms.hasPermission(h.player().getUuid(), permission);
+        });
+    }
+
+    /**
+     * The light at the subject's feet, as the NPC light sensor reads it (0 to 15, shown as percent): {@code block}
+     * from torches and the like, {@code sky} the daylight reaching the spot (sky light times the sun's strength), and
+     * {@code any} the brighter, the game's own combination.
+     */
+    @Override
+    public Double light(String subject, String kind) {
+        return read(subject, h -> {
+            org.joml.Vector3d p = h.position();
+            if (p == null) return null;
+            int x = (int) Math.floor(p.x), y = (int) Math.floor(p.y), z = (int) Math.floor(p.z);
+            ChunkStore cs = h.world().getChunkStore();
+            Ref<ChunkStore> section = cs.getChunkSectionReferenceAtBlock(x, y, z);
+            if (section == null || !section.isValid()) return null;
+            BlockSection b = cs.getStore().getComponent(section, BlockSection.getComponentType());
+            ChunkLightData light = b == null ? null : b.getGlobalLight();
+            WorldTimeResource t = h.store().getResource(WorldTimeResource.getResourceType());
+            if (light == null || t == null) return null;
+            double sun = t.getSunlightFactor();
+            byte level = switch (kind) {
+                case "block" -> light.getBlockLightIntensity(x, y, z);
+                case "sky" -> (byte) (light.getSkyLight(x, y, z) * sun);
+                default -> LightRangePredicate.calculateLightValue(b, x, y, z, sun);
+            };
+            return level * 100.0 / 15.0;
+        });
     }
 
     @Override
@@ -172,11 +344,29 @@ final class HytaleFacts implements GameFacts {
         });
     }
 
+    /**
+     * A player's environment from its weather tracker; any other entity's (conditions 1.1) from the chunk at its feet,
+     * as {@code EnvironmentCondition} reads it.
+     */
     @Override
     public String zone(String subject) {
         return read(subject, h -> {
             WeatherTracker wt = h.store().getComponent(h.ref(), WeatherTracker.getComponentType());
-            Environment e = wt == null ? null : Environment.getAssetMap().getAsset(wt.getEnvironmentId());
+            int index;
+            if (wt != null) {
+                index = wt.getEnvironmentId();
+            } else {
+                org.joml.Vector3d p = h.position();
+                if (p == null) return null;
+                int x = (int) Math.floor(p.x), y = (int) Math.floor(p.y), z = (int) Math.floor(p.z);
+                ChunkStore cs = h.world().getChunkStore();
+                Ref<ChunkStore> section = cs.getChunkSectionReferenceAtBlock(x, y, z);
+                if (section == null || !section.isValid()) return null;
+                EnvironmentSection es = cs.getStore().getComponent(section, EnvironmentSection.getComponentType());
+                if (es == null) return null;
+                index = es.get(x, y, z);
+            }
+            Environment e = Environment.getAssetMap().getAsset(index);
             return e == null ? null : e.getId();
         });
     }

@@ -14,8 +14,10 @@ import commanddeck.macro.Problem;
 import commanddeck.window.MacroShelf.Scope;
 import commanddeck.window.SessionCodec.Message;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -60,6 +62,16 @@ public final class RemoteSession implements DeckSession {
     @Override
     public Boolean mayRun(String commandName) {
         return (Boolean) call(message("mayRun", "command", commandName));
+    }
+
+    /** {@link #mayRun} for every command in the catalog at once, by name; a command the game can't tell about is left out. */
+    public Map<String, Boolean> mayRunAll() {
+        Map<String, Boolean> out = new LinkedHashMap<>();
+        Object v = call(message("mayRunAll"));
+        if (v instanceof Map<?, ?> m) {
+            for (Map.Entry<?, ?> e : m.entrySet()) out.put(String.valueOf(e.getKey()), Boolean.TRUE.equals(e.getValue()));
+        }
+        return out;
     }
 
     @Override

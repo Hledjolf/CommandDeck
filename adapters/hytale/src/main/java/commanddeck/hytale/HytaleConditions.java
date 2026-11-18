@@ -2,6 +2,7 @@ package commanddeck.hytale;
 
 import com.hypixel.hytale.assetstore.AssetMap;
 import com.hypixel.hytale.assetstore.AssetRegistry;
+import com.hypixel.hytale.server.core.asset.type.environment.config.Environment;
 import com.hypixel.hytale.server.core.asset.type.fluid.Fluid;
 import com.hypixel.hytale.server.core.asset.type.item.config.Item;
 import com.hypixel.hytale.server.core.asset.type.weather.config.Weather;
@@ -79,8 +80,9 @@ final class HytaleConditions implements ConditionPort {
 
     @Override
     public Result evaluate(Map<String, Object> condition, String actor, String target, long tick) {
-        PlayerRef p = HytaleFacts.player(actor);
-        World w = HytaleFacts.worldOf(p);
+        // The actor may be a player or (conditions 1.1) any entity: the check runs on its world's thread.
+        HytaleFacts.Located at = actor == null ? null : HytaleFacts.locate(actor);
+        World w = at == null ? null : at.world();
         if (w == null || w.isInThread()) return port.evaluate(condition, actor, target, tick);
         CompletableFuture<Result> answer = new CompletableFuture<>();
         w.execute(() -> {
@@ -141,7 +143,28 @@ final class HytaleConditions implements ConditionPort {
             for (String id : ids) items.computeIfAbsent(id, x -> new TreeSet<>()).add("hytale:" + tag);
         }
         lib.registerEntries("item_tag", entries(items), OWNER);
-        return weather.size() + " weathers, " + fluids.size() + " fluids, " + items.size() + " items (" + tagged + " item tags)";
+
+        // Since conditions 1.1: every environment, with its tags (Zone1=Caves, Dungeon=Dungeon_Goblin) and the core
+        // seeds they give: a zone's caves are core:cave, a dungeon is core:dungeon.
+        Map<String, Set<String>> zones = new LinkedHashMap<>();
+        for (Object k : Environment.getAssetMap().getAssetMap().keySet()) zones.put(String.valueOf(k), new TreeSet<>());
+        for (String tag : tagNames()) {
+            Set<String> ids = keys(Environment.getAssetMap(), tag);
+            if (ids.isEmpty()) continue;
+            int eq = tag.indexOf('=');
+            String key = eq < 0 ? tag : tag.substring(0, eq), value = eq < 0 ? "" : tag.substring(eq + 1);
+            for (String id : ids) {
+                Set<String> in = zones.computeIfAbsent(id, x -> new TreeSet<>());
+                in.add("hytale:" + tag);
+                if (key.matches("Zone[0-9]+") && value.equals("Caves")) in.add("core:cave");
+                if (key.equals("Dungeon") || tag.equals("Dungeons")) in.add("core:dungeon");
+            }
+        }
+        lib.registerEntries("zone_tag", entries(zones), OWNER);
+        long caves = zones.values().stream().filter(s -> s.contains("core:cave")).count();
+        long dungeons = zones.values().stream().filter(s -> s.contains("core:dungeon")).count();
+        return weather.size() + " weathers, " + fluids.size() + " fluids, " + items.size() + " items (" + tagged + " item tags), "
+            + zones.size() + " zones (" + caves + " caves, " + dungeons + " dungeons)";
     }
 
     private static List<RegistryEntry> entries(Map<String, Set<String>> byId) {

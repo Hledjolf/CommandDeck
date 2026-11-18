@@ -302,10 +302,11 @@ public final class Library implements Conditions {
 
     /** Fields holding a game's own id, by type; and fields holding registry entries. */
     private static final Map<String, List<String>> GAME_ID_FIELDS = Map.of("item_count", List.of("item"), "stat", List.of("stat"),
-        "zone", List.of("in"), "wielding", List.of("item"), "wearing", List.of("item"), "near_entity", List.of("id"));
+        "zone", List.of("in"), "wielding", List.of("item"), "wearing", List.of("item"), "near_entity", List.of("id"),
+        "game_mode", List.of("mode"), "movement", List.of("state"));
     private static final Map<String, List<String>> ENTRY_FIELDS = Map.of("item_count", List.of("tag"), "weather", List.of("category"),
         "in_fluid", List.of("fluid"), "near_fluid", List.of("fluid"), "near_entity", List.of("tag"), "wielding", List.of("tag"),
-        "wearing", List.of("tag"));
+        "wearing", List.of("tag"), "zone", List.of("tag"));
 
     private Problem gameIds(String type, Map<String, Object> m, String at) {
         if (facts == null) return null;
@@ -385,7 +386,11 @@ public final class Library implements Conditions {
             Registration r = types.get(type);
             Evaluation e = timed(r.owner(), "the evaluator of " + type, () -> r.evaluator().evaluate(new Jv.View(m), ctx));
             if (e == null) return Evaluation.unknown(at + ": " + type + "'s evaluator gave no answer in time");
-            return e.answer() == Answer.UNKNOWN && e.reason() == null ? Evaluation.unknown(at + ": " + type + " couldn't tell") : e;
+            if (e.answer() != Answer.UNKNOWN) return e;
+            if (e.reason() == null) return Evaluation.unknown(at + ": " + type + " couldn't tell");
+            // An evaluator sees only its own condition, so its reason's pointer is relative to it: anchor it here.
+            String why = e.reason();
+            return Evaluation.unknown(at + (why.startsWith(":") || why.startsWith("/") ? why : ": " + why));
         }
         return sharedTypes.evaluate(type, m, at, ctx);
     }

@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -49,6 +50,7 @@ public final class FileMacros implements MacroLibrary, MacroShelf {
     /** Presets, for the calls in a macro being saved; none until the adapter says where they are. */
     private volatile Supplier<CommandCatalog> catalog = () -> null;
     private volatile Supplier<ConditionPort> conditions = () -> null;
+    private volatile Predicate<String> knowsPermission = p -> true;
 
     public FileMacros(Path dataDir, HostLog log, Supplier<Limits> limits) {
         this.root = dataDir.resolve("macros");
@@ -64,6 +66,11 @@ public final class FileMacros implements MacroLibrary, MacroShelf {
     /** The game's condition library, so a loop's condition is checked when a macro is saved. */
     public void useConditions(Supplier<ConditionPort> conditions) {
         this.conditions = conditions;
+    }
+
+    /** Which {@code permission} names the game knows ({@code Game.knowsPermission}); a macro with another is refused. */
+    public void knowsPermission(Predicate<String> knows) {
+        this.knowsPermission = knows;
     }
 
     /** Reads every macro again. Returns how many were read. */
@@ -94,7 +101,7 @@ public final class FileMacros implements MacroLibrary, MacroShelf {
             for (Path f : files) {
                 String where = root.getParent().relativize(f).toString().replace('\\', '/');
                 try {
-                    MacroReader.Result<Macro> r = MacroReader.readDocument(Json.parse(Files.readString(f, StandardCharsets.UTF_8)));
+                    MacroReader.Result<Macro> r = MacroReader.readDocument(Json.parse(Files.readString(f, StandardCharsets.UTF_8)), knowsPermission);
                     if (!r.ok()) {
                         log.warn(String.format("[CommandDeck] Rejected macro %s: %s", where, r.problem().message()));
                     } else if (out.containsKey(r.value().id())) {
@@ -161,7 +168,7 @@ public final class FileMacros implements MacroLibrary, MacroShelf {
     public synchronized Problem save(Scope scope, String presserId, Macro macro, String replacing) {
         // Read back what would be written: the file must be one this CommandDeck reads.
         Map<String, Object> json = MacroWriter.document(macro);
-        MacroReader.Result<Macro> back = MacroReader.readDocument(Json.parse(Json.write(json)));
+        MacroReader.Result<Macro> back = MacroReader.readDocument(Json.parse(Json.write(json)), knowsPermission);
         if (!back.ok()) return back.problem();
         Macro m = back.value();
         Map<String, Saved> map = mapFor(scope, presserId);

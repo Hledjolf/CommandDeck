@@ -57,6 +57,11 @@ public final class MacroReader {
     }
 
     public static Result<Macro> readDocument(Object json) {
+        return readDocument(json, p -> true);
+    }
+
+    /** {@link #readDocument(Object)}, refusing a {@code permission} the game doesn't know ({@code Game.knowsPermission}). */
+    public static Result<Macro> readDocument(Object json, java.util.function.Predicate<String> knowsPermission) {
         try {
             Checked.inRange(json, "");
             Map<String, Object> m = object(json, "");
@@ -82,6 +87,7 @@ public final class MacroReader {
                 permission = string(m.get("permission"), "/permission");
                 if (permission.isEmpty()) throw invalid("/permission", "permission must not be empty");
                 if (minor(version) < 1) throw invalid("/permission", "permission needs format_version 1.1");
+                if (!knowsPermission.test(permission)) throw invalid("/permission", unknownPermission(permission));
             }
             String category = null;
             if (m.containsKey("category")) {
@@ -119,6 +125,11 @@ public final class MacroReader {
             return new Result<>(null, Problem.invalid("", "Not valid JSON: " + e.getMessage()));
         }
         return readNode(json);
+    }
+
+    /** The message for a {@code permission} the game doesn't know. */
+    public static String unknownPermission(String permission) {
+        return "permission " + permission + " isn't one this game knows";
     }
 
     /** The minor number of a format version that looks like {@code 1.N}. */
