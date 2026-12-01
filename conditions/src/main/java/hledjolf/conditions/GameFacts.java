@@ -105,4 +105,72 @@ public interface GameFacts {
      * {@code Player}), and the {@code entity_tag} entries the game itself knows it belongs to ({@code core:hostile}).
      */
     record Entity(String id, String kind, Set<String> tags) {}
+
+    // ---- since 1.2: blocks and positions (blocks.md) -----------------------------------------------------------
+
+    /**
+     * A placed block: its type as a full game id ({@code hytale:Rock_Stone}, or a mod's own namespace), its state
+     * (a game id, or null for none), and its rotation in degrees (0, 90, 180, 270; an axis the game doesn't store
+     * is ignored: see {@link #rotationAxes()}).
+     */
+    record Block(String id, String state, int yaw, int pitch, int roll, boolean filler) {
+        /** {@code filler}: one of the extra cells of a block bigger than one (a door's upper half), not its origin. */
+        public Block(String id, String state, int yaw, int pitch, int roll) {
+            this(id, state, yaw, pitch, roll, false);
+        }
+    }
+
+    /** The block at a position, or null when its section isn't loaded (never loading it). Nothing there is the game's empty id. */
+    default Block blockAt(String world, int x, int y, int z) { return null; }
+
+    /** The rotation axes the game stores: a subset of {@code yaw}, {@code pitch}, {@code roll}. */
+    default Set<String> rotationAxes() { return Set.of("yaw"); }
+
+    /** +1 when turning a yaw of 90 takes +x toward +z, -1 when toward -z (the profile says which). */
+    default int yawSense() { return 1; }
+
+    /** A section's side, in blocks (32 on Hytale). */
+    default int sectionSize() { return 32; }
+
+    /** The lowest and highest block y a world holds. */
+    default int minY() { return 0; }
+
+    default int maxY() { return 319; }
+
+    /** The section's change counter, or null when it isn't loaded. It moves whenever a block in it changes. */
+    default Long sectionCounter(String world, int sx, int sy, int sz) { return null; }
+
+    /**
+     * The block types a section holds, when the game can tell cheaply (a palette); null when it can't. Lets the
+     * block index skip a section without reading it.
+     */
+    default Set<String> sectionTypes(String world, int sx, int sy, int sz) { return null; }
+
+    /** The ids of the players in a world (for near watches). */
+    default List<String> playersIn(String world) { return null; }
+
+    /** The loaded worlds. */
+    default List<String> worlds() { return List.of(); }
+
+    /** The entities within {@code radius} of a point, players included (for {@code entities} watches and witnesses). */
+    default List<Entity> entitiesNearPoint(String world, double x, double y, double z, double radius) { return null; }
+
+    /** Hours, 0 to 24, in a world (for a position subject). */
+    default Double hourIn(String world) { return null; }
+
+    default Boolean nightIn(String world) { return null; }
+
+    default String weatherAt(String world, double x, double y, double z) { return null; }
+
+    default String zoneAt(String world, double x, double y, double z) { return null; }
+
+    /** The fluid at a point, or the empty string for none. */
+    default String fluidAtPoint(String world, double x, double y, double z) { return null; }
+
+    default Set<String> fluidsNearPoint(String world, double x, double y, double z, double radius) { return null; }
+
+    default Double lightAt(String world, double x, double y, double z, String kind) { return null; }
+
+    /** The largest {@code near} radius with a selector (blocks.md: 32; the profile may lower it). */
+    default int maxSelectorRadius() { return 32; }
 }

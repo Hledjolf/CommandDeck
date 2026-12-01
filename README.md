@@ -44,8 +44,10 @@ Status: **1.3.0**. Tested on Hytale server **0.7.7**.
 | `/deck stop all` | Stops everyone's runs (operators) |
 | `/deck list` | Lists what you can run, and your runs |
 | `/deck reload` | Reads the sidecars, macros and settings again (operators) |
+| `/deck blank` | Sends you lots of blank lines, to push the chat out of view (Hytale can't clear it; scroll up to see it again) |
 | `/deck alive <player>` | Fails unless that player is online and alive, so a macro stops there |
 | `/deck work` | Lists other mods' long jobs; `pause`, `resume` or `stop <id>`, or `stop all <mod>` (operators) |
+| `/deck events` | Lists event types, subscriptions and watches; `watch <pattern>` or `watch off` prints events in your chat; `resume <mod>` restores a suspended listener (operators) |
 | `/deck help` | Shows this list |
 
 `/deck` works from the server console too, apart from opening the window.
@@ -54,7 +56,7 @@ Status: **1.3.0**. Tested on Hytale server **0.7.7**.
 
 - `commanddeck.use`: use CommandDeck on a server. In singleplayer everyone may use it by default (see the settings).
 - `commanddeck.macros.edit`: save your own macros. Operators may always.
-- `commanddeck.operator`: `/deck stop all`, `/deck reload` and `/deck work`. The singleplayer world's owner and the console have it.
+- `commanddeck.operator`: `/deck stop all`, `/deck reload`, `/deck work` and `/deck events`. The singleplayer world's owner and the console have it.
 - `commanddeck.run_others` (from 1.1.0): lets another mod run a macro *for* another player, filling `{target}` with their name (Generous Operator's gifts). The commands still run with your own permissions.
 - `commanddeck.heal` (from 1.2.0): the `heal` preset, which fills the target's health and stamina after checking they're alive.
 
@@ -85,8 +87,16 @@ The settings are in `mods/Hledjolf_CommandDeck/config.json`. With [Mod Settings 
 | `WorkWorkerThreads` | 1 | Threads that do jobs' arithmetic away from the game, at low priority (0 to 4). Each can take a CPU core. |
 | `WorkWorkerQueue` | 8 | How many pieces of that arithmetic may wait at once. |
 | `WorkStrict` | false | For mod authors' test servers: a job whose steps keep running past their time fails. Leave it off. |
+| `WorkComputeLimitSeconds` | 60 | The longest one piece of a job's arithmetic may run on a worker thread before the job fails (5 to 600). |
+| `NearCheckTicks` | 5 | How often other mods' "near" and block watches are checked, in ticks (1 to 30). |
+| `NearMaxWatches` | 20000 | How many watches every mod together may have. |
+| `NearMaxWatchesPerMod` | 10000 | The same, per mod. |
+| `BlockIndexKb` | 16384 | Memory for the index of blocks that watches and `near` look for, in KB. |
+| `BlockIndexRebuildTicks` | 20 | A part of the world that keeps changing (flowing water, fire) is re-indexed at most this often. |
+| `EventQueueMax` | 4096 | How many events may wait for delivery in one world. |
+| `EventBudgetMs` | 2 | The most time events may take to deliver in one tick of one world; the rest wait for the next. |
 
-Saved data lives next to it: `macros/server/` (the server's macros), `macros/players/<uuid>/` (each player's), `prefs/` (favorites and history), `sidecars/` (the owner's sidecar overrides), `registries/` (your own item, weather and fluid groups for conditions) and `runs.log`.
+Saved data lives next to it: `macros/server/` (the server's macros), `macros/players/<uuid>/` (each player's), `prefs/` (favorites and history), `sidecars/` (the owner's sidecar overrides), `registries/` (your own item, weather, fluid and block groups for conditions), `selectors/` (your own named block selectors, `server:<name>`) and `runs.log`.
 
 ## Compatibility
 
@@ -110,6 +120,11 @@ CommandDeck 1.2.0 also carries the shared **condition library** (`hledjolf.condi
 CommandDeck 1.3.0 brings the condition library to 1.1: conditions about any creature, more shared conditions (game mode, movement, combat, light and others) and Hytale's own (`hytale.game_flag`, `hytale.reputation`, `hytale.moon_phase`, `hytale.memory`). It also carries two more shared libraries:
 - **The work slicer** (`hledjolf.work.api` 1.0, `Work.lookup()`): submit a long job that touches the game, and it runs on its world's thread a slice at a time, inside a time budget per tick that every mod's jobs share. A step can hand pure arithmetic over data it has copied to a worker thread (`Step.compute`, after `slice.workerRoom()`). Operators see your jobs in `/deck work`.
 - **Power ratings** (`hledjolf.power.api` 1.0, `Power.lookup()`): Game Tactics Analysis's power scale at run time. Rate items, effects and bundles, and check a reward against a budget.
+
+CommandDeck 1.4.0 brings the condition library to 1.2 and the work slicer to 1.1.
+- **Blocks.** A block selector names blocks by id, Hytale's own groups (`block_tag`), state, rotation, region and conditions. Use it in the new conditions `near` and `block`, or ask about one block with `matchesBlock`. Places are named spots another mod resolves (`registerPlaceSource`). Near watches and block watches (`watchNear`, `watchBlocks`) report enter, leave and change as events, and `find` searches a region.
+- **The event bus** (`hledjolf.events.api` 1.0, `Events.lookup()`): register a type with a schema, emit, and subscribe to a type or a whole namespace. It includes `core.deed`, the shared record of a meaningful act.
+- **Workers that fail:** a computation that throws or runs too long fails its own job, and the worker carries on.
 
 ## License
 

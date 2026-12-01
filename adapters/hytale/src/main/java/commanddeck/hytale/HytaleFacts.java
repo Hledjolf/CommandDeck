@@ -60,7 +60,8 @@ final class HytaleFacts implements GameFacts {
 
     private static final Set<String> ANSWERS = Set.of("item_count", "stat", "health", "time_of_day", "distance", "in_area",
         "player_online", "is_night", "weather", "zone", "in_fluid", "near_fluid", "near_entity", "wielding", "wearing",
-        "game_mode", "movement", "out_of_combat", "alive", "is_player", "players_online", "has_permission", "light_level");
+        "game_mode", "movement", "out_of_combat", "alive", "is_player", "players_online", "has_permission", "light_level",
+        "near", "block");
 
     /** The movement states Hytale reports: the shared ones, then its own, from {@link MovementStates}'s flags. */
     static final Set<String> MOVEMENT = Set.of("sprinting", "gliding", "swimming", "crouching", "in_air", "on_ground",
@@ -416,22 +417,28 @@ final class HytaleFacts implements GameFacts {
     public List<Entity> entitiesNear(String subject, double radius) {
         return read(subject, h -> {
             org.joml.Vector3d p = h.position();
-            if (p == null) return null;
-            SpatialResource<Ref<EntityStore>, EntityStore> sr = h.store().getResource(EntityModule.get().getEntitySpatialResourceType());
-            List<Ref<EntityStore>> found = new ArrayList<>();
-            sr.getSpatialStructure().collect(p, radius, found);
-            List<Entity> out = new ArrayList<>();
+            return p == null ? null : entitiesAround(h.store(), p, radius, h.ref());
+        });
+    }
+
+    /** The players and NPCs within {@code radius} of a point, {@code leaveOut} left out (or null). */
+    static List<Entity> entitiesAround(Store<EntityStore> store, org.joml.Vector3d p, double radius, Ref<EntityStore> leaveOut) {
+        SpatialResource<Ref<EntityStore>, EntityStore> sr = store.getResource(EntityModule.get().getEntitySpatialResourceType());
+        List<Ref<EntityStore>> found = new ArrayList<>();
+        sr.getSpatialStructure().collect(p, radius, found);
+        List<Entity> out = new ArrayList<>();
+        {
             for (Ref<EntityStore> r : found) {
-                if (r == null || !r.isValid() || r.equals(h.ref())) continue;
-                UUIDComponent u = h.store().getComponent(r, UUIDComponent.getComponentType());
+                if (r == null || !r.isValid() || r.equals(leaveOut)) continue;
+                UUIDComponent u = store.getComponent(r, UUIDComponent.getComponentType());
                 String id = u == null ? null : u.getUuid().toString();
-                if (h.store().getComponent(r, Player.getComponentType()) != null) {
+                if (store.getComponent(r, Player.getComponentType()) != null) {
                     out.add(new Entity(id, "Player", Set.of("core:player")));
                     continue;
                 }
-                NPCEntity npc = h.store().getComponent(r, NPCEntity.getComponentType());
+                NPCEntity npc = store.getComponent(r, NPCEntity.getComponentType());
                 if (npc == null) continue;
-                WorldSupport ws = h.store().getComponent(r, WorldSupport.getComponentType());
+                WorldSupport ws = store.getComponent(r, WorldSupport.getComponentType());
                 Attitude a = ws == null ? null : ws.getDefaultPlayerAttitude();
                 Set<String> tags = new LinkedHashSet<>();
                 if (a == Attitude.HOSTILE) tags.add("core:hostile");
@@ -440,8 +447,119 @@ final class HytaleFacts implements GameFacts {
                 if (a != null) tags.add("hytale:Attitude=" + a.name());
                 out.add(new Entity(id, npc.getRoleName(), tags));
             }
-            return out;
-        });
+        }
+        return out;
+    }
+
+    // ---- since conditions 1.2: blocks and positions (HytaleBlocks) ------------------------------------------------
+
+    @Override
+    public Block blockAt(String world, int x, int y, int z) {
+        return HytaleBlocks.blockAt(world, x, y, z);
+    }
+
+    @Override public Set<String> rotationAxes() { return Set.of("yaw", "pitch", "roll"); }
+
+    /** Measured 2026-11-27: yaw 90 turns +x toward -z. */
+    @Override public int yawSense() { return -1; }
+
+    @Override public int sectionSize() { return HytaleBlocks.SIDE; }
+
+    @Override public int minY() { return HytaleBlocks.MIN_Y; }
+
+    @Override public int maxY() { return HytaleBlocks.MAX_Y; }
+
+    @Override
+    public Long sectionCounter(String world, int sx, int sy, int sz) {
+        return HytaleBlocks.counter(world, sx, sy, sz);
+    }
+
+    @Override
+    public Set<String> sectionTypes(String world, int sx, int sy, int sz) {
+        return HytaleBlocks.types(world, sx, sy, sz);
+    }
+
+    @Override
+    public List<String> playersIn(String world) {
+        World w = HytaleBlocks.world(world);
+        if (w == null) return null;
+        List<String> out = new ArrayList<>();
+        for (PlayerRef p : w.getPlayerRefs()) out.add(p.getUuid().toString());
+        return out;
+    }
+
+    @Override
+    public List<String> worlds() {
+        Universe u = Universe.get();
+        if (u == null) return List.of();
+        List<String> out = new ArrayList<>();
+        World d = u.getDefaultWorld();
+        if (d != null) out.add(d.getName());
+        for (World w : u.getWorlds().values()) if (!out.contains(w.getName())) out.add(w.getName());
+        return out;
+    }
+
+    @Override
+    public List<Entity> entitiesNearPoint(String world, double x, double y, double z, double radius) {
+        World w = HytaleBlocks.world(world);
+        if (w == null || !w.isInThread()) return null;
+        try {
+            return entitiesAround(w.getEntityStore().getStore(), new org.joml.Vector3d(x, y, z), radius, null);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static Double dayProgressIn(String world) {
+        World w = HytaleBlocks.world(world);
+        if (w == null || !w.isInThread()) return null;
+        try {
+            WorldTimeResource t = w.getEntityStore().getStore().getResource(WorldTimeResource.getResourceType());
+            return t == null ? null : (double) t.getDayProgress();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    @Override
+    public Double hourIn(String world) {
+        Double d = dayProgressIn(world);
+        return d == null ? null : Math.round(d * 24_000.0) / 1000.0;
+    }
+
+    @Override
+    public Boolean nightIn(String world) {
+        Double d = dayProgressIn(world);
+        return d == null ? null : d < SUNRISE || d >= SUNSET;
+    }
+
+    @Override
+    public String zoneAt(String world, double x, double y, double z) {
+        World w = HytaleBlocks.world(world);
+        if (w == null || !w.isInThread()) return null;
+        try {
+            int bx = (int) Math.floor(x), by = (int) Math.floor(y), bz = (int) Math.floor(z);
+            ChunkStore cs = w.getChunkStore();
+            Ref<ChunkStore> section = cs.getChunkSectionReferenceAtBlock(bx, by, bz);
+            if (section == null || !section.isValid()) return null;
+            EnvironmentSection es = cs.getStore().getComponent(section, EnvironmentSection.getComponentType());
+            if (es == null) return null;
+            Environment e = Environment.getAssetMap().getAsset(es.get(bx, by, bz));
+            return e == null ? null : e.getId();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    @Override
+    public String fluidAtPoint(String world, double x, double y, double z) {
+        World w = HytaleBlocks.world(world);
+        if (w == null || !w.isInThread()) return null;
+        try {
+            return fluidAt(w, (int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     @Override

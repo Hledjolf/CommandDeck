@@ -220,6 +220,11 @@ public final class Jv {
         return null;
     }
 
+    /** A read-only view of a parsed object, for other libraries hosted beside this one (the event bus). */
+    public static JsonObjectView view(Map<String, Object> map) {
+        return new View(map);
+    }
+
     /** The read-only view evaluators get. */
     static final class View implements JsonObjectView {
         final Map<String, Object> map;

@@ -2,6 +2,7 @@ rootProject.name = "CommandDeck"
 
 include("conditions")
 include("work")
+include("events")
 include("power")
 include("core")
 include("window")

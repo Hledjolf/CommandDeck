@@ -38,6 +38,8 @@ import commanddeck.window.RunText;
 final class DeckCommand extends AbstractAsyncCommand {
     static final String NAME = "deck";
     private static final long CONFIRM_MILLIS = 60_000;
+    /** {@code /deck blank}: lines sent, well past any chat window's height. Hytale can't clear chat, only push it up. */
+    static final int BLANK_LINES = 100;
 
     private final CommandDeckPlugin plugin;
     private final Map<String, Waiting> waiting = new ConcurrentHashMap<>();
@@ -136,6 +138,16 @@ final class DeckCommand extends AbstractAsyncCommand {
                     work(plugin.work(), args, out);
                 }
                 return;
+            case "blank":
+                blank(out);
+                return;
+            case "events":
+                if (!plugin.game().isOperator(presser)) {
+                    out.add("Only operators can see the server's events.");
+                } else {
+                    events(presser, args, out);
+                }
+                return;
             case "alive":
                 if (args.size() != 2) {
                     out.add("Usage: /deck alive <player>");
@@ -165,6 +177,11 @@ final class DeckCommand extends AbstractAsyncCommand {
         if (!DeckPage.open(p, plugin.windowFor(presser), plugin.getLogger())) out.add("Can't open the window: you aren't in a world.");
     }
 
+    /** One space per line: an empty message may not show as a line. */
+    static void blank(List<String> out) {
+        for (int i = 0; i < BLANK_LINES; i++) out.add(" ");
+    }
+
     private static void usage(List<String> out) {
         out.add("/deck: open the window");
         out.add("/deck run <id>: run one of your macros, a server macro or a preset");
@@ -172,8 +189,104 @@ final class DeckCommand extends AbstractAsyncCommand {
         out.add("/deck stop: stop your runs. /deck stop all: everyone's (operators)");
         out.add("/deck list: what you can run, and your runs");
         out.add("/deck reload: read the sidecars, macros and settings again (operators)");
+        out.add("/deck blank: lots of blank lines, to push the chat out of view");
         out.add("/deck alive <player>: fails unless that player is online and alive, so a macro stops there");
         out.add("/deck work: other mods' long jobs. /deck work pause|resume|stop <id>, /deck work stop all <mod> (operators)");
+        out.add("/deck events: event types, subscriptions and watches. /deck events watch <pattern>|off, /deck events resume <owner> (operators)");
+    }
+
+    /** Operators' {@code /deck events watch}, by presser id: one each. */
+    private static final Map<String, hledjolf.events.api.Subscription> TAPS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A player left: their {@code /deck events watch} ends. */
+    static void stopWatching(String presserId) {
+        hledjolf.events.api.Subscription s = TAPS.remove(presserId);
+        if (s != null) s.cancel();
+    }
+
+    /** {@code /deck events}: types, subscriptions and watches; {@code watch <pattern>|off}; {@code resume <owner>}. */
+    private void events(Presser presser, List<String> args, List<String> out) {
+        HytaleEvents ev = plugin.events();
+        if (ev == null) {
+            out.add("The event bus isn't running.");
+            return;
+        }
+        hledjolf.events.EventBus bus = ev.bus;
+        String sub = args.size() < 2 ? "" : args.get(1).toLowerCase(java.util.Locale.ROOT);
+        if (sub.equals("watch")) {
+            if (args.size() != 3) {
+                out.add("Usage: /deck events watch <pattern>, or /deck events watch off");
+                return;
+            }
+            stopWatching(presser.id());
+            if (args.get(2).equalsIgnoreCase("off")) {
+                out.add("Stopped watching events.");
+                return;
+            }
+            hledjolf.events.api.Subscription s = bus.tap("operator/" + presser.id(), args.get(2), e -> {
+                String json = e.payloadJson();
+                if (json.length() > 300) json = json.substring(0, 300) + "...";
+                tell(presser, "[event #" + e.id() + "] " + e.type() + (e.world() == null ? "" : " in " + e.world()) + " from " + e.emitter()
+                    + (e.owner() == null ? "" : " for " + e.owner()) + ": " + json);
+            });
+            if (!s.ok()) {
+                out.add(s.message());
+                return;
+            }
+            TAPS.put(presser.id(), s);
+            out.add("Watching " + args.get(2) + ". /deck events watch off to stop.");
+            return;
+        }
+        if (sub.equals("resume")) {
+            if (args.size() != 3) {
+                out.add("Usage: /deck events resume <owner>");
+                return;
+            }
+            int n = bus.resume(args.get(2));
+            out.add(n == 0 ? "No suspended subscriber of " + args.get(2) + "." : "Resumed " + n + " subscriber" + (n == 1 ? "" : "s") + " of " + args.get(2) + ".");
+            return;
+        }
+        if (!sub.isEmpty()) {
+            out.add("Usage: /deck events, /deck events watch <pattern>|off, or /deck events resume <owner>");
+            return;
+        }
+        List<hledjolf.events.api.EventTypeInfo> types = bus.types();
+        out.add(types.size() + " event types:");
+        for (hledjolf.events.api.EventTypeInfo t : types) out.add("  " + t.type() + " (" + t.owner() + "): " + t.delivered() + " delivered");
+        List<hledjolf.events.EventBus.SubscriptionInfo> subs = bus.subscriptions();
+        out.add(subs.size() + " subscriptions" + (subs.isEmpty() ? "." : ", slowest first:"));
+        int shown = 0;
+        for (hledjolf.events.EventBus.SubscriptionInfo x : subs) {
+            if (shown++ == 20) {
+                out.add("  ... and " + (subs.size() - 20) + " more");
+                break;
+            }
+            out.add("  " + x.owner() + ": " + x.pattern() + ", " + x.calls() + " calls, slowest " + ms(x.slowestMicros())
+                + (x.suspended() ? ", SUSPENDED (/deck events resume " + x.owner() + ")" : "") + (x.waitingForType() ? ", waiting for a type" : ""));
+        }
+        hledjolf.conditions.Watches w = plugin.watches();
+        if (w == null) return;
+        Map<String, int[]> byOwner = new java.util.TreeMap<>();
+        Map<String, Long> oldest = new java.util.HashMap<>();
+        for (hledjolf.conditions.Watches.WatchInfo i : w.list()) {
+            int[] c = byOwner.computeIfAbsent(i.owner(), k -> new int[2]);
+            c[i.kind().equals("near") ? 0 : 1]++;
+            oldest.merge(i.owner(), i.ageMicros(), Math::max);
+        }
+        out.add(byOwner.isEmpty() ? "No watches." : "Watches by owner:");
+        byOwner.forEach((o, c) -> out.add("  " + o + ": " + c[0] + " near, " + c[1] + " block, oldest " + oldest.get(o) / 60_000_000L + " min"));
+        long[] idx = w.indexSize();
+        out.add("Block index: " + idx[1] + " entries, " + idx[0] / 1024 + " KB; last full check " + ms(w.lastPassMicros()) + ".");
+    }
+
+    /** The worker threads' state, when there's something to say: replaced or stopped ({@code work.md} 1.1). */
+    static String workers(WorkService work) {
+        int replaced = work.workersReplaced();
+        if (!work.workersAvailable() && replaced > 0) {
+            return "Worker threads are stopped until the server restarts: they died too often (" + replaced + " replaced first).";
+        }
+        if (replaced > 0) return "Worker threads replaced since start: " + replaced + " (see the log for why).";
+        return null;
     }
 
     /** {@code /deck work}: the work slicer's jobs, and pausing, resuming and stopping them. */
@@ -181,6 +294,8 @@ final class DeckCommand extends AbstractAsyncCommand {
         String sub = args.size() < 2 ? "" : args.get(1).toLowerCase(java.util.Locale.ROOT);
         if (sub.isEmpty()) {
             List<JobInfo> jobs = work.jobs();
+            String workers = workers(work);
+            if (workers != null) out.add(workers);
             if (jobs.isEmpty()) {
                 out.add("No jobs.");
                 return;

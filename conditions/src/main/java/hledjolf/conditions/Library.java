@@ -1,6 +1,11 @@
 package hledjolf.conditions;
 
 import hledjolf.conditions.api.Answer;
+import hledjolf.conditions.api.BlockPos;
+import hledjolf.conditions.api.PlaceSource;
+import hledjolf.conditions.api.Region;
+import hledjolf.work.api.JobHandle;
+import hledjolf.work.api.Priority;
 import hledjolf.conditions.api.Conditions;
 import hledjolf.conditions.api.Context;
 import hledjolf.conditions.api.Evaluation;
@@ -34,7 +39,10 @@ import java.util.function.Supplier;
  * game's thread.
  */
 public final class Library implements Conditions {
-    public static final String API_VERSION = "1.0";
+    public static final String API_VERSION = "1.2";
+
+    /** The owner of what the library registers for itself. */
+    static final String OWN = "library";
 
     /** Game names, whose namespaces are the library's own and whose ids a document for another game can't use. */
     public static final Set<String> GAMES = Set.of("hytale", "necesse", "stardew", "valheim", "corekeeper", "bannerlord", "skyrim",
@@ -62,7 +70,14 @@ public final class Library implements Conditions {
     private final Registries registries = new Registries();
     private final SharedTypes sharedTypes;
 
-    private record Registration(String type, String owner, Map<String, Object> schema, Evaluator evaluator, String description) {}
+    private record Registration(String type, String owner, Map<String, Object> schema, Evaluator evaluator, String description,
+                                boolean answersForPositions) {}
+
+    private final Places places = new Places(this);
+    private final Selectors selectors = new Selectors();
+    private final Spatial spatial;
+    /** The block index and the watches (since 1.2), once the hosting mod gives the library the work slicer. */
+    private volatile Watches watches;
 
     /**
      * @param facts the game, or null for a library that answers no shared type needing one
@@ -76,7 +91,8 @@ public final class Library implements Conditions {
         this.warn = warn;
         this.nanos = nanos;
         this.budgetMs = budgetMs;
-        this.sharedTypes = new SharedTypes(this, facts);
+        this.spatial = new Spatial(this, facts);
+        this.sharedTypes = new SharedTypes(this, facts, spatial);
     }
 
     @Override
@@ -115,7 +131,7 @@ public final class Library implements Conditions {
         @SuppressWarnings("unchecked")
         Map<String, Object> s = (Map<String, Object>) schema;
         namespaces.put(ns, r.owner());
-        types.put(r.type(), new Registration(r.type(), r.owner(), s, r.evaluator(), r.description()));
+        types.put(r.type(), new Registration(r.type(), r.owner(), s, r.evaluator(), r.description(), r.answersForPositions()));
         return Registered.accepted();
     }
 
@@ -148,6 +164,145 @@ public final class Library implements Conditions {
         if (owner == null || owner.isBlank() || source == null) return Registered.refused("invalid: owner and source are required");
         ownerSources.put(owner, source);
         return Registered.accepted();
+    }
+
+    // ---- since 1.2: places, selectors, the block index and watches ---------------------------------------------
+
+    Places places() {
+        return places;
+    }
+
+    Selectors selectors() {
+        return selectors;
+    }
+
+    Spatial spatial() {
+        return spatial;
+    }
+
+    /** The block index, or null before the hosting mod has given the library the work slicer. */
+    BlockIndex index() {
+        Watches w = watches;
+        return w == null ? null : w.index();
+    }
+
+    /** The watches and the block index, for the hosting mod: null until {@link #startWatches} has run. */
+    public Watches watches() {
+        return watches;
+    }
+
+    /** Starts the block index and the watches on the work slicer; their events go to {@code emitter}. */
+    public synchronized Watches startWatches(hledjolf.work.api.Work work, String workOwner, Watches.Emitter emitter, Watches.Limits limits) {
+        if (watches == null) watches = new Watches(this, facts, work, workOwner, emitter, limits, warn);
+        return watches;
+    }
+
+    @Override
+    public Boolean matches(String registry, String id, String wanted) {
+        if (registry == null || id == null || wanted == null) return null;
+        return registries.matches(registry, id, wanted);
+    }
+
+    @Override
+    public Registered registerPlaceSource(String namespace, String owner, PlaceSource source) {
+        return places.register(namespace, owner, source);
+    }
+
+    /** For the test harness: a place source in the reserved test namespace. */
+    public void registerTestPlaceSource(String namespace, PlaceSource source) {
+        places.registerForTest(namespace, source);
+    }
+
+    @Override
+    public Registered registerSelector(String name, String owner, String selectorJson) {
+        return registerSelector(name, owner, selectorJson, false);
+    }
+
+    /** A selector from the server's selectors folder: only the server namespace. */
+    public Registered registerServerSelector(String name, String selectorJson) {
+        return registerSelector(name, SERVER_FILES.trim(), selectorJson, true);
+    }
+
+    /** Forgets the server's own selectors, before the folder is read again. */
+    public void clearServerSelectors() {
+        selectors.removeServerFiles();
+    }
+
+    private Registered registerSelector(String name, String owner, String selectorJson, boolean serverFile) {
+        Object sel;
+        try {
+            sel = Jv.parse(selectorJson == null ? "" : selectorJson);
+        } catch (Jv.ParseException e) {
+            return Registered.refused("invalid: not JSON (" + e.getMessage() + ")");
+        }
+        List<Problem> problems = selectorProblems(sel, "");
+        return selectors.register(name, owner, sel, problems, serverFile);
+    }
+
+    /** A selector's problems: its schema, then the core's rules (too wide, unknown names, nested conditions). */
+    List<Problem> selectorProblems(Object sel, String at) {
+        List<Problem> out = new ArrayList<>();
+        Map<String, Object> def = def("selector");
+        Schema.Fail f = def == null ? null : Schema.check(def, sel, at, shared, null);
+        if (f != null) {
+            out.add(invalid(f));
+            return out;
+        }
+        spatial.selectorProblems(sel, at, true, out);
+        return out;
+    }
+
+    @Override
+    public Evaluation matchesBlock(String selector, String world, BlockPos pos, Context context) {
+        if (selector == null || world == null || pos == null) return Evaluation.unknown(": a selector, a world and a position are needed");
+        Object sel = Selectors.NAME.matcher(selector).matches() ? selector : null;
+        if (sel == null) {
+            try {
+                sel = Jv.parse(selector);
+            } catch (Jv.ParseException e) {
+                return Evaluation.unknown(": the selector is not JSON: " + e.getMessage());
+            }
+            List<Problem> p = selectorProblems(sel, "");
+            for (Problem x : p) {
+                if (x.code() != Problem.Code.UNKNOWN_SELECTOR) return Evaluation.unknown(reason(x));
+            }
+        }
+        Context ctx = context == null ? new Context(null, null, null, null, 0) : context;
+        return spatial.matches(sel, world, pos, null, ctx, "");
+    }
+
+    @Override
+    public JobHandle find(String owner, String selector, Region region, int limit, Priority priority) {
+        Watches w = watches;
+        if (w == null) {
+            warn.accept(owner + ": find needs the work slicer, which is not running");
+            return null;
+        }
+        return w.find(owner, selector, region, limit, priority);
+    }
+
+    @Override
+    public Registered watchNear(String owner, String name, String nearSpecJson) {
+        Watches w = watches;
+        return w == null ? Registered.refused("unavailable: the watches are not running") : w.watchNear(owner, name, nearSpecJson);
+    }
+
+    @Override
+    public Registered watchBlocks(String owner, String name, Region regionOrPositions) {
+        Watches w = watches;
+        return w == null ? Registered.refused("unavailable: the watches are not running") : w.watchBlocks(owner, name, regionOrPositions);
+    }
+
+    @Override
+    public int removeAll(String owner) {
+        if (owner == null || owner.isBlank()) return 0;
+        Watches w = watches;
+        return selectors.removeAll(owner) + (w == null ? 0 : w.removeAll(owner));
+    }
+
+    /** Every named selector, with its owner, for listings. */
+    public Map<String, String> selectorNames() {
+        return selectors.owners();
     }
 
     @Override
@@ -256,6 +411,11 @@ public final class Library implements Conditions {
             if (f != null) return invalid(f);
             Problem g = gameIds(type, m, at);
             if (g != null) return g;
+            if (type.equals("near") || type.equals("block")) {
+                List<Problem> more = new ArrayList<>();
+                spatial.problems(type, m, at, more);
+                if (!more.isEmpty()) return more.get(0);
+            }
             if (!answered(type)) {
                 return new Problem(at + "/type", Problem.Code.UNSUPPORTED_HERE, "\"" + type + "\" can't be answered on " + (facts == null ? "this game" : facts.game()));
             }
@@ -352,8 +512,13 @@ public final class Library implements Conditions {
     }
 
     /** Evaluates a parsed condition; reasons name pointers starting with {@code at}. */
-    @SuppressWarnings("unchecked")
     public Evaluation evaluateParsed(Object v, String at, Context ctx) {
+        return evaluateParsed(v, at, ctx, false);
+    }
+
+    /** {@code hereDefault}: inside a selector's {@code where}, where a missing subject means {@code {here}}. */
+    @SuppressWarnings("unchecked")
+    Evaluation evaluateParsed(Object v, String at, Context ctx, boolean hereDefault) {
         if (!(v instanceof Map<?, ?> raw) || !(((Map<String, Object>) raw).get("type") instanceof String type)) {
             List<Problem> p = validateParsed(v, at);
             return Evaluation.unknown(reason(p.isEmpty() ? new Problem(at, Problem.Code.INVALID, "not a condition") : p.get(0)));
@@ -363,7 +528,7 @@ public final class Library implements Conditions {
             Schema.Fail shape = Schema.check(def(type), m, at, shared, (child, p) -> null);
             if (shape != null) return Evaluation.unknown(reason(invalid(shape)));
             if (type.equals("not")) {
-                Evaluation e = evaluateParsed(m.get("of"), at + "/of", ctx);
+                Evaluation e = evaluateParsed(m.get("of"), at + "/of", ctx, hereDefault);
                 return new Evaluation(e.answer().not(), e.reason());
             }
             boolean all = type.equals("all");
@@ -371,7 +536,7 @@ public final class Library implements Conditions {
             String unknown = null;
             boolean anyUnknown = false;
             for (int i = 0; i < of.size(); i++) {
-                Evaluation e = evaluateParsed(of.get(i), at + "/of/" + i, ctx);
+                Evaluation e = evaluateParsed(of.get(i), at + "/of/" + i, ctx, hereDefault);
                 if (e.answer() == (all ? Answer.FALSE : Answer.TRUE)) return e;
                 if (e.answer() == Answer.UNKNOWN && !anyUnknown) {
                     anyUnknown = true;
@@ -384,6 +549,10 @@ public final class Library implements Conditions {
         if (p != null) return Evaluation.unknown(reason(p));
         if (type.indexOf('.') >= 0) {
             Registration r = types.get(type);
+            String subject = m.get("subject") instanceof String x ? x : hereDefault ? "{here}" : null;
+            if ("{here}".equals(subject) && !r.answersForPositions()) {
+                return Evaluation.unknown(at + "/subject: the subject is a position, and " + type + " answers only for entities");
+            }
             Evaluation e = timed(r.owner(), "the evaluator of " + type, () -> r.evaluator().evaluate(new Jv.View(m), ctx));
             if (e == null) return Evaluation.unknown(at + ": " + type + "'s evaluator gave no answer in time");
             if (e.answer() != Answer.UNKNOWN) return e;
@@ -392,7 +561,7 @@ public final class Library implements Conditions {
             String why = e.reason();
             return Evaluation.unknown(at + (why.startsWith(":") || why.startsWith("/") ? why : ": " + why));
         }
-        return sharedTypes.evaluate(type, m, at, ctx);
+        return sharedTypes.evaluate(type, m, at, ctx, hereDefault);
     }
 
     static String reason(Problem p) {
@@ -413,7 +582,7 @@ public final class Library implements Conditions {
     }
 
     /** Runs a mod's callback on the budget: null when it threw or ran late. */
-    private <T> T timed(String owner, String what, Supplier<T> call) {
+    <T> T timed(String owner, String what, Supplier<T> call) {
         long start = nanos.getAsLong();
         T result;
         try {

@@ -188,22 +188,7 @@
      "default": "{self}"
     },
     "to": {
-     "oneOf": [
-      {
-       "type": "array",
-       "items": {
-        "type": "number",
-        "minimum": -100000000000,
-        "maximum": 100000000000,
-        "x-decimals": 3
-       },
-       "minItems": 2,
-       "maxItems": 3
-      },
-      {
-       "type": "string"
-      }
-     ]
+     "$ref": "#/$defs/position_like"
     },
     "op": {
      "enum": [
@@ -938,6 +923,12 @@
      "$ref": "#/$defs/light_level"
     },
     {
+     "$ref": "#/$defs/near"
+    },
+    {
+     "$ref": "#/$defs/block"
+    },
+    {
      "$ref": "#/$defs/all"
     },
     {
@@ -961,6 +952,283 @@
     "type": {
      "type": "string",
      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+    }
+   }
+  },
+  "position": {
+   "type": "array",
+   "items": {
+    "type": "number",
+    "minimum": -100000000000,
+    "maximum": 100000000000,
+    "x-decimals": 3
+   },
+   "minItems": 2,
+   "maxItems": 3
+  },
+  "place_ref": {
+   "type": "string",
+   "pattern": "^place:[a-z][a-z0-9_]*:.+$",
+   "x-since": "1.4"
+  },
+  "place_offset": {
+   "type": "object",
+   "required": [
+    "place"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.4",
+   "properties": {
+    "place": {
+     "$ref": "#/$defs/place_ref"
+    },
+    "offset": {
+     "type": "array",
+     "items": {
+      "type": "number",
+      "minimum": -100000000000,
+      "maximum": 100000000000,
+      "x-decimals": 3
+     },
+     "minItems": 2,
+     "maxItems": 3
+    }
+   }
+  },
+  "position_like": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/position"
+    },
+    {
+     "type": "string"
+    },
+    {
+     "$ref": "#/$defs/place_offset"
+    }
+   ]
+  },
+  "region": {
+   "x-since": "1.4",
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "min",
+      "max"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "min": {
+       "$ref": "#/$defs/position"
+      },
+      "max": {
+       "$ref": "#/$defs/position"
+      },
+      "world": {
+       "type": "string"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "around",
+      "radius"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "around": {
+       "$ref": "#/$defs/position_like"
+      },
+      "radius": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100000000000,
+       "x-decimals": 3
+      },
+      "world": {
+       "type": "string"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "place"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "place": {
+       "$ref": "#/$defs/place_ref"
+      }
+     }
+    }
+   ]
+  },
+  "selector_object": {
+   "type": "object",
+   "additionalProperties": false,
+   "x-since": "1.4",
+   "properties": {
+    "id": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:.+$"
+     },
+     "minItems": 1
+    },
+    "tag": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:.+$"
+     },
+     "minItems": 1
+    },
+    "state": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:.+$"
+     },
+     "minItems": 1
+    },
+    "rotation": {
+     "type": "object",
+     "additionalProperties": false,
+     "minProperties": 1,
+     "properties": {
+      "yaw": {
+       "enum": [
+        0,
+        90,
+        180,
+        270
+       ]
+      },
+      "pitch": {
+       "enum": [
+        0,
+        90,
+        180,
+        270
+       ]
+      },
+      "roll": {
+       "enum": [
+        0,
+        90,
+        180,
+        270
+       ]
+      }
+     }
+    },
+    "relative_to": {
+     "$ref": "#/$defs/place_ref"
+    },
+    "where": {
+     "$ref": "#/$defs/condition"
+    },
+    "region": {
+     "$ref": "#/$defs/region"
+    },
+    "not": {
+     "$ref": "#/$defs/selector"
+    }
+   }
+  },
+  "selector": {
+   "x-since": "1.4",
+   "oneOf": [
+    {
+     "$ref": "#/$defs/selector_object"
+    },
+    {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/selector_object"
+     },
+     "minItems": 1
+    },
+    {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*:[a-z0-9_./-]+$"
+    }
+   ]
+  },
+  "near": {
+   "type": "object",
+   "required": [
+    "type",
+    "to",
+    "radius"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.4",
+   "properties": {
+    "type": {
+     "const": "near"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    },
+    "to": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/position_like"
+      },
+      {
+       "type": "object",
+       "required": [
+        "selector"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "selector": {
+         "$ref": "#/$defs/selector"
+        }
+       }
+      }
+     ]
+    },
+    "radius": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100000000000,
+     "x-decimals": 3
+    },
+    "min": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 1
+    }
+   }
+  },
+  "block": {
+   "type": "object",
+   "required": [
+    "type",
+    "at",
+    "match"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.4",
+   "properties": {
+    "type": {
+     "const": "block"
+    },
+    "at": {
+     "$ref": "#/$defs/position_like"
+    },
+    "world": {
+     "type": "string"
+    },
+    "match": {
+     "$ref": "#/$defs/selector"
     }
    }
   }

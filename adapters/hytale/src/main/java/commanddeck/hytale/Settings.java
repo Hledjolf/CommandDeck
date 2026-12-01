@@ -22,6 +22,19 @@ final class Settings {
     private int conditionBudgetMs = 2;
     private Limits limits = Limits.DEFAULTS;
     private WorkService.Limits workLimits = WorkService.Limits.DEFAULTS;
+    private hledjolf.conditions.Watches.Limits watchLimits = hledjolf.conditions.Watches.Limits.DEFAULTS;
+    private int eventQueueMax = 4096;
+    private long eventBudgetMicros = 2000;
+
+    /** Since 1.4: near_check_ticks, near_max_watches, near_max_watches_per_mod, block_index_kb, block_index_rebuild_ticks. */
+    hledjolf.conditions.Watches.Limits watchLimits() {
+        return watchLimits;
+    }
+
+    /** Since 1.4: event_queue_max, event_budget_ms, and a subscriber's budget (condition_budget_ms). */
+    hledjolf.events.EventBus.Limits eventLimits() {
+        return new hledjolf.events.EventBus.Limits(eventQueueMax, eventBudgetMicros, conditionBudgetMs * 1000L);
+    }
 
     boolean enabled() {
         return enabled;
@@ -93,7 +106,14 @@ final class Settings {
         }
         workLimits = new WorkService.Limits(budget, least, integer(m, "WorkMaxJobs", w.maxJobs(), 1, 1000, warnings),
             integer(m, "WorkMaxJobsPerOwner", w.maxJobsPerOwner(), 1, 1000, warnings), bool(m, "WorkStrict", false, warnings),
-            integer(m, "WorkWorkerThreads", w.workerThreads(), 0, 4, warnings), integer(m, "WorkWorkerQueue", w.workerQueue(), 1, 64, warnings));
+            integer(m, "WorkWorkerThreads", w.workerThreads(), 0, 4, warnings), integer(m, "WorkWorkerQueue", w.workerQueue(), 1, 64, warnings),
+            integer(m, "WorkComputeLimitSeconds", w.computeLimitSeconds(), 5, 600, warnings));
+        hledjolf.conditions.Watches.Limits n = hledjolf.conditions.Watches.Limits.DEFAULTS;
+        watchLimits = new hledjolf.conditions.Watches.Limits(integer(m, "NearCheckTicks", n.checkTicks(), 1, 30, warnings),
+            integer(m, "NearMaxWatches", n.maxWatches(), 1, 1_000_000, warnings), integer(m, "NearMaxWatchesPerMod", n.maxPerMod(), 1, 1_000_000, warnings),
+            integer(m, "BlockIndexKb", n.indexKb(), 64, 1_048_576, warnings), integer(m, "BlockIndexRebuildTicks", n.rebuildTicks(), 1, 600, warnings));
+        eventQueueMax = integer(m, "EventQueueMax", 4096, 16, 1_000_000, warnings);
+        eventBudgetMicros = micros(m, "EventBudgetMs", 2000, 200, 33_000, warnings);
         return warnings.length() == 0 ? null : warnings.toString().trim();
     }
 
@@ -118,6 +138,14 @@ final class Settings {
         m.put("WorkStrict", workLimits.strict());
         m.put("WorkWorkerThreads", (long) workLimits.workerThreads());
         m.put("WorkWorkerQueue", (long) workLimits.workerQueue());
+        m.put("WorkComputeLimitSeconds", (long) workLimits.computeLimitSeconds());
+        m.put("NearCheckTicks", (long) watchLimits.checkTicks());
+        m.put("NearMaxWatches", (long) watchLimits.maxWatches());
+        m.put("NearMaxWatchesPerMod", (long) watchLimits.maxPerMod());
+        m.put("BlockIndexKb", (long) watchLimits.indexKb());
+        m.put("BlockIndexRebuildTicks", (long) watchLimits.rebuildTicks());
+        m.put("EventQueueMax", (long) eventQueueMax);
+        m.put("EventBudgetMs", eventBudgetMicros / 1000.0);
         return m;
     }
 

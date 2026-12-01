@@ -28,7 +28,8 @@ final class Schema {
 
     static final Set<String> KEYWORDS = Set.of("$schema", "$id", "$ref", "$defs", "title", "description", "default", "examples",
         "type", "const", "enum", "required", "properties", "additionalProperties", "pattern", "minLength", "maxLength",
-        "minimum", "maximum", "x-decimals", "x-since", "items", "minItems", "maxItems", "oneOf", "anyOf");
+        "minimum", "maximum", "x-decimals", "x-since", "items", "minItems", "maxItems", "oneOf", "anyOf", "propertyNames",
+        "uniqueItems");
 
     /** The first place {@code value} fails {@code schema}, or null. {@code root} holds the {@code $defs}. */
     @SuppressWarnings("unchecked")
@@ -53,6 +54,12 @@ final class Schema {
             Map<String, Object> obj = (Map<String, Object>) m;
             if (schema.get("required") instanceof List<?> req) {
                 for (Object k : req) if (!obj.containsKey(String.valueOf(k))) return new Fail(at + "/" + k, "is required");
+            }
+            if (schema.get("propertyNames") instanceof Map<?, ?> names) {
+                for (String k : obj.keySet()) {
+                    Fail f = check((Map<String, Object>) names, k, at + "/" + escape(k), root, nested);
+                    if (f != null) return new Fail(f.pointer(), "isn't an allowed name here (" + f.message() + ")");
+                }
             }
             Map<String, Object> props = schema.get("properties") instanceof Map<?, ?> p ? (Map<String, Object>) p : Map.of();
             Object extra = schema.get("additionalProperties");
@@ -86,6 +93,13 @@ final class Schema {
         if (value instanceof List<?> list) {
             if (schema.get("minItems") instanceof Long n && list.size() < n) return new Fail(at, "needs at least " + n + " item" + (n == 1 ? "" : "s"));
             if (schema.get("maxItems") instanceof Long n && list.size() > n) return new Fail(at, "has more than " + n + " item" + (n == 1 ? "" : "s"));
+            if (Boolean.TRUE.equals(schema.get("uniqueItems"))) {
+                for (int i = 0; i < list.size(); i++) {
+                    for (int j = 0; j < i; j++) {
+                        if (same(list.get(i), list.get(j))) return new Fail(at + "/" + i, "repeats an item already in the list");
+                    }
+                }
+            }
             if (schema.get("items") instanceof Map<?, ?> s) {
                 for (int i = 0; i < list.size(); i++) {
                     Fail f = check((Map<String, Object>) s, list.get(i), at + "/" + i, root, nested);
@@ -183,6 +197,11 @@ final class Schema {
         return keywords(s, "");
     }
 
+    /** Why a schema uses something outside the subset, or null. */
+    static String keywordsOf(Map<String, Object> s) {
+        return keywords(s, "");
+    }
+
     @SuppressWarnings("unchecked")
     private static String keywords(Map<String, Object> s, String at) {
         for (Map.Entry<String, Object> e : s.entrySet()) {
@@ -205,7 +224,7 @@ final class Schema {
                     String r = keywords((Map<String, Object>) sub, at + "/" + k + "/" + c.getKey());
                     if (r != null) return r;
                 }
-            } else if ((k.equals("items") || k.equals("additionalProperties")) && v instanceof Map<?, ?> sub) {
+            } else if ((k.equals("items") || k.equals("additionalProperties") || k.equals("propertyNames")) && v instanceof Map<?, ?> sub) {
                 String r = keywords((Map<String, Object>) sub, at + "/" + k);
                 if (r != null) return r;
             } else if ((k.equals("oneOf") || k.equals("anyOf")) && v instanceof List<?> l) {

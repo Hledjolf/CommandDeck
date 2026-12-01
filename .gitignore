@@ -23,6 +23,12 @@
 !/work/build.gradle.kts
 /work/src/*
 !/work/src/main/
+!/events/
+/events/*
+!/events/src/
+!/events/build.gradle.kts
+/events/src/*
+!/events/src/main/
 !/power/
 /power/*
 !/power/src/

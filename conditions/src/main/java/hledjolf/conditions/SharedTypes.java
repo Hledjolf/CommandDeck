@@ -4,6 +4,7 @@ import hledjolf.conditions.api.Answer;
 import hledjolf.conditions.api.Context;
 import hledjolf.conditions.api.Evaluation;
 import hledjolf.conditions.api.Owner;
+import hledjolf.conditions.api.Position;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -14,15 +15,25 @@ import java.util.Set;
  * done here, once for every game. Each condition reaching here has passed validation.
  */
 final class SharedTypes {
+    /** Since 1.2: the types that answer for a position subject ({@code {here}}); the rest are about entities. */
+    static final Set<String> FOR_POSITIONS = Set.of("zone", "weather", "is_night", "light_level", "time_of_day", "in_fluid",
+        "near_fluid", "near_entity", "distance", "in_area", "near", "block");
+
     private final Library lib;
     private final GameFacts facts;
+    private final Spatial spatial;
 
-    SharedTypes(Library lib, GameFacts facts) {
+    SharedTypes(Library lib, GameFacts facts, Spatial spatial) {
         this.lib = lib;
         this.facts = facts;
+        this.spatial = spatial;
     }
 
-    Evaluation evaluate(String type, Map<String, Object> m, String at, Context ctx) {
+    /**
+     * {@code hereDefault}: the condition is inside a block selector's {@code where}, so a missing {@code subject}
+     * means {@code {here}}, the block's position (since 1.2).
+     */
+    Evaluation evaluate(String type, Map<String, Object> m, String at, Context ctx, boolean hereDefault) {
         if (type.equals("counter")) {
             long n = ctx.counters().getOrDefault((String) m.get("name"), 0L);
             return compare(m, BigDecimal.valueOf(n));
@@ -36,9 +47,21 @@ final class SharedTypes {
             Boolean on = name == null ? null : facts.online(name);
             return on == null ? unknown(at + "/subject", "can't tell who " + m.get("subject") + " is") : Evaluation.of(on);
         }
+        if (type.equals("block")) return spatial.block(m, at, ctx);
+        String spec = m.get("subject") instanceof String x ? x : hereDefault ? "{here}" : "{self}";
+        if (spec.equals("{here}")) {
+            if (ctx.here() == null) return unknown(at + "/subject", "there's no {here} in this evaluation");
+            return atPosition(type, m, at, ctx, ctx.here());
+        }
         String s = subject(m, ctx, type.equals("time_of_day") ? "{self}" : null);
         if (s == null) return unknown(at + "/subject", "the subject " + spec(m) + " isn't online or loaded");
         switch (type) {
+            case "near": {
+                double[] p = facts.position(s);
+                String w = facts.world(s);
+                if (p == null || w == null) return unknown(at, "can't tell where the subject is");
+                return spatial.near(m, at, ctx, new Position(w, p[0], p[1], p.length > 2 ? p[2] : 0));
+            }
             case "item_count": return itemCount(m, at, s);
             case "stat": return stat(s, own((String) m.get("stat")), m, at);
             case "health": {
@@ -123,6 +146,76 @@ final class SharedTypes {
         }
     }
 
+    // ---- a position as the subject (since 1.2) -----------------------------------------------------------------
+
+    /** The types that read a place, for a position; the rest are about entities, and UNKNOWN for one. */
+    private Evaluation atPosition(String type, Map<String, Object> m, String at, Context ctx, Position p) {
+        String w = p.world();
+        switch (type) {
+            case "near": return spatial.near(m, at, ctx, p);
+            case "is_night": return known(facts.nightIn(w), at, "night");
+            case "time_of_day": {
+                Double h = facts.hourIn(w);
+                if (h == null) return unknown(at, "can't tell the time in " + w);
+                double from = number(m.get("from")).doubleValue(), to = number(m.get("to")).doubleValue();
+                return Evaluation.of(from <= to ? h >= from && h < to : h >= from || h < to);
+            }
+            case "weather": {
+                String x = facts.weatherAt(w, p.x(), p.y(), p.z());
+                return x == null ? unknown(at, "can't tell the weather there") : matchAny("weather", game(x), strings(m.get("category")), at);
+            }
+            case "zone": {
+                String z = facts.zoneAt(w, p.x(), p.y(), p.z());
+                if (z == null) return unknown(at, "can't tell the zone there");
+                if (strings(m.get("in")).contains(game(z))) return Evaluation.of(true);
+                List<String> tags = strings(m.get("tag"));
+                return tags.isEmpty() ? Evaluation.of(false) : matchAny("zone_tag", game(z), tags, at + "/tag");
+            }
+            case "light_level": {
+                Double l = facts.lightAt(w, p.x(), p.y(), p.z(), m.get("kind") instanceof String k ? k : "any");
+                return l == null ? unknown(at, "can't tell the light there") : compare(m, BigDecimal.valueOf(l));
+            }
+            case "in_fluid": {
+                String f = facts.fluidAtPoint(w, p.x(), p.y(), p.z());
+                if (f == null) return unknown(at, "can't tell what's there");
+                return f.isEmpty() ? Evaluation.of(false) : matchAny("fluid", game(f), strings(m.get("fluid")), at);
+            }
+            case "near_fluid": {
+                Set<String> near = facts.fluidsNearPoint(w, p.x(), p.y(), p.z(), number(m.get("radius")).doubleValue());
+                if (near == null) return unknown(at, "can't tell which fluids are near");
+                boolean unknown = false;
+                for (String f : near) {
+                    Evaluation e = matchAny("fluid", game(f), strings(m.get("fluid")), at);
+                    if (e.answer() == Answer.TRUE) return e;
+                    unknown |= e.answer() == Answer.UNKNOWN;
+                }
+                return unknown ? unknown(at, "a fluid nearby has no registry entry") : Evaluation.of(false);
+            }
+            case "near_entity": {
+                List<GameFacts.Entity> near = facts.entitiesNearPoint(w, p.x(), p.y(), p.z(), number(m.get("radius")).doubleValue());
+                return near == null ? unknown(at, "can't tell what is near there") : countEntities(m, at, near, ctx);
+            }
+            case "distance": {
+                Spatial.Point pt = spatial.point(m.get("to"), ctx, w, at + "/to");
+                if (pt.at() == null) return Evaluation.unknown(pt.reason());
+                if (!w.equals(pt.at().world())) return unknown(at + "/to", "that is in another world");
+                return compare(m, BigDecimal.valueOf(Spatial.distance(p, pt.at())));
+            }
+            case "in_area": {
+                if (m.get("world") instanceof String want && !want.equals(w)) return Evaluation.of(false);
+                double[] min = position((List<?>) m.get("min")), max = position((List<?>) m.get("max"));
+                double[] q = facts.dimensions() > 2 ? new double[] {p.x(), p.y(), p.z()} : new double[] {p.x(), p.z()};
+                if (min.length != q.length || max.length != q.length) return unknown(at, "a position on " + facts.game() + " has " + q.length + " numbers");
+                for (int i = 0; i < q.length; i++) {
+                    if (q[i] < Math.min(min[i], max[i]) || q[i] > Math.max(min[i], max[i])) return Evaluation.of(false);
+                }
+                return Evaluation.of(true);
+            }
+            default:
+                return unknown(at + "/subject", "the subject is a position, and " + type + " is about entities");
+        }
+    }
+
     // ---- types ------------------------------------------------------------------------------------------------
 
     private Evaluation itemCount(Map<String, Object> m, String at, String s) {
@@ -162,6 +255,13 @@ final class SharedTypes {
         double[] there;
         if (to instanceof List<?> l) {
             there = position(l);
+        } else if (to instanceof Map<?, ?> || "{here}".equals(to) || Places.isReference(to)) {
+            // Since 1.2: a place, a place with an offset, or {here}.
+            String w1 = facts.world(s);
+            Spatial.Point pt = spatial.point(to, ctx, w1, at + "/to");
+            if (pt.at() == null) return Evaluation.unknown(pt.reason());
+            if (w1 == null || !w1.equals(pt.at().world())) return unknown(at + "/to", "that place is in another world");
+            there = here.length > 2 ? new double[] {pt.at().x(), pt.at().y(), pt.at().z()} : new double[] {pt.at().x(), pt.at().z()};
         } else {
             String t = (String) to;
             if (t.startsWith("marker:")) there = facts.marker(t.substring(7));
@@ -203,6 +303,10 @@ final class SharedTypes {
     private Evaluation nearEntity(Map<String, Object> m, String at, String s, Context ctx) {
         List<GameFacts.Entity> near = facts.entitiesNear(s, number(m.get("radius")).doubleValue());
         if (near == null) return unknown(at, "can't tell what is near the subject");
+        return countEntities(m, at, near, ctx);
+    }
+
+    private Evaluation countEntities(Map<String, Object> m, String at, List<GameFacts.Entity> near, Context ctx) {
         String ownerId = null;
         if (m.get("owner") instanceof String o) {
             ownerId = facts.subject(nameOf(o, ctx));

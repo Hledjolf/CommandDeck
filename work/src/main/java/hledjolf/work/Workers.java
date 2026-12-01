@@ -1,8 +1,8 @@
 package hledjolf.work;
 
-import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.PriorityQueue;
+import java.util.Map;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -10,75 +10,126 @@ import java.util.function.Supplier;
  * The shared worker threads for computation off the game thread ({@code work.md}, "Computing off the game thread").
  * Daemon threads at the lowest priority, as many as {@code work_worker_threads}, taking computations in priority
  * class order, then in the order they came. At most {@code work_worker_queue} wait or are reserved by a step that
- * asked {@code workerRoom()}; a full queue reserves no more. A
- * finished computation goes back through {@link Deliver}, which hands it to the job's world's thread.
+ * asked {@code workerRoom()}; a full queue reserves no more. A finished computation goes back through
+ * {@link Deliver}, which hands it to the job's world's thread.
+ *
+ * <p>What happens when a computation fails, runs too long or its thread dies is {@link WorkerPool}'s; this class
+ * only gives it threads. Everything is under this object's lock.
  */
 final class Workers implements Scheduler.Offload {
     /** How long a shutdown waits for running computations before abandoning them. */
     static final long SHUTDOWN_MILLIS = 1000;
 
     interface Deliver {
-        void deliver(Entry e, Object result, Throwable error, long micros);
+        /** {@code failure}: the job fails with this reason; null, and the job gets {@code result}. */
+        void deliver(Entry e, Object result, String failure, Throwable error, long micros);
     }
 
-    private record Task(Entry entry, Supplier<?> work, long order) {}
+    /** Starts and interrupts the thread behind a slot. The test harness gives fake ones. */
+    interface Threads {
+        void start(int slot);
+
+        void interrupt(int slot);
+    }
 
     private final LongSupplier clock;
-    private final Deliver deliver;
-    private final PriorityQueue<Task> queue = new PriorityQueue<>((a, b) -> {
-        int c = a.entry.spec.priority().compareTo(b.entry.spec.priority());
-        return c != 0 ? c : Long.compare(a.order, b.order);
-    });
-    private final List<Thread> threads = new ArrayList<>();
-    private int wanted;
-    private int cap;
-    /** Places held for steps that asked {@code workerRoom()} and haven't returned yet. */
-    private int reserved;
-    private long nextOrder;
-    private int nextName;
-    private boolean stopping;
+    private final Map<Integer, Thread> threads = new HashMap<>();
+    final WorkerPool pool;
 
-    Workers(LongSupplier microsClock, Deliver deliver) {
-        this.clock = microsClock;
-        this.deliver = deliver;
+    Workers(LongSupplier microsClock, Deliver deliver, Scheduler.Log log) {
+        this(microsClock, deliver, log, null);
     }
 
-    /** The operator's settings: how many threads, and how many computations may wait. */
-    synchronized void limits(int threadCount, int queueCap) {
-        wanted = Math.max(0, threadCount);
-        cap = Math.max(1, queueCap);
-        startThreads();
+    /** {@code fake}: threads that aren't real; the caller drives {@link #pool} itself, holding this object's lock. */
+    Workers(LongSupplier microsClock, Deliver deliver, Scheduler.Log log, Threads fake) {
+        this.clock = microsClock;
+        this.pool = new WorkerPool(new WorkerPool.Port() {
+            @Override
+            public void start(int slot) {
+                if (fake != null) {
+                    fake.start(slot);
+                    return;
+                }
+                Thread t = new Thread(() -> run(slot), "CommandDeck work " + slot);
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                threads.put(slot, t);
+                t.start();
+            }
+
+            @Override
+            public void interrupt(int slot) {
+                if (fake != null) {
+                    fake.interrupt(slot);
+                    return;
+                }
+                Thread t = threads.get(slot);
+                if (t != null) t.interrupt();
+            }
+
+            @Override
+            public void deliver(Entry e, Object result, String failure, Throwable error, long micros) {
+                deliver.deliver(e, result, failure, error, micros);
+            }
+
+            @Override
+            public void warn(String message) {
+                log.warn(message);
+            }
+
+            @Override
+            public void severe(String message, Throwable error) {
+                log.severe(message, error);
+            }
+        });
+    }
+
+    /** The operator's settings: how many threads, how many computations may wait, and the time limit. */
+    synchronized void limits(int threadCount, int queueCap, long computeLimitMicros) {
+        pool.limits(threadCount, queueCap, computeLimitMicros);
         notifyAll();
     }
 
     @Override
     public synchronized boolean available() {
-        return !stopping && wanted > 0;
+        return pool.available();
+    }
+
+    @Override
+    public synchronized String unavailableReason() {
+        return pool.unavailableReason();
     }
 
     @Override
     public synchronized boolean reserve() {
-        if (!available() || queue.size() + reserved >= cap) return false;
-        reserved++;
-        return true;
+        return pool.reserve();
     }
 
     @Override
     public synchronized void release() {
-        if (reserved > 0) reserved--;
+        pool.release();
     }
 
     @Override
     public synchronized void offer(Entry e, Supplier<?> work) {
-        release();
-        if (stopping) return;
-        queue.add(new Task(e, work, nextOrder++));
+        pool.offer(e, work, clock.getAsLong());
         notify();
     }
 
     /** Computations waiting for a worker. */
     synchronized int waiting() {
-        return queue.size();
+        return pool.waiting();
+    }
+
+    /** Workers started in place of dead or abandoned ones, since start. */
+    synchronized int replaced() {
+        return pool.replaced();
+    }
+
+    /** The time limit: a computation past it fails its job, is interrupted, and later abandoned. */
+    synchronized void check() {
+        pool.check(clock.getAsLong());
+        notifyAll();
     }
 
     /**
@@ -86,12 +137,11 @@ final class Workers implements Scheduler.Offload {
      * get {@link #SHUTDOWN_MILLIS} to finish before they're abandoned.
      */
     List<Entry> shutdown() {
-        List<Entry> dropped = new ArrayList<>();
+        List<Entry> dropped;
         List<Thread> running;
         synchronized (this) {
-            stopping = true;
-            for (Task t; (t = queue.poll()) != null;) dropped.add(t.entry);
-            running = new ArrayList<>(threads);
+            dropped = pool.shutdown();
+            running = List.copyOf(threads.values());
             notifyAll();
         }
         long until = System.nanoTime() + SHUTDOWN_MILLIS * 1_000_000;
@@ -108,48 +158,58 @@ final class Workers implements Scheduler.Offload {
         return dropped;
     }
 
-    private void startThreads() {
-        while (!stopping && threads.size() < wanted) {
-            Thread t = new Thread(this::run, "CommandDeck work " + ++nextName);
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
-            threads.add(t);
-            t.start();
-        }
-    }
-
-    private void run() {
-        while (true) {
-            Task task;
-            synchronized (this) {
-                while (!stopping && threads.size() <= wanted && queue.isEmpty()) {
-                    try {
-                        wait();
-                    } catch (InterruptedException e) {
-                        threads.remove(Thread.currentThread());
+    private void run(int slot) {
+        Throwable escaped = null;
+        try {
+            while (true) {
+                WorkerPool.Task task;
+                Supplier<?> work;
+                synchronized (this) {
+                    while (true) {
+                        if (pool.shouldExit(slot)) {
+                            pool.exited(slot);
+                            threads.remove(slot);
+                            notifyAll();
+                            return;
+                        }
+                        task = pool.take(slot, clock.getAsLong());
+                        if (task != null) break;
+                        try {
+                            wait();
+                        } catch (InterruptedException e) {
+                            // Interrupted while idle (a time limit that just missed): nothing to stop.
+                        }
+                    }
+                    work = task.work;
+                }
+                Thread.interrupted();
+                Object result = null;
+                Throwable error = null;
+                try {
+                    result = work.get();
+                } catch (Throwable t) {
+                    error = t;
+                }
+                work = null;
+                synchronized (this) {
+                    pool.done(slot, task, result, error, clock.getAsLong());
+                    if (!threads.containsKey(slot) || !pool.isSlot(slot)) {
+                        threads.remove(slot);
+                        notifyAll();
                         return;
                     }
                 }
-                if (stopping || threads.size() > wanted) {
-                    // Shutting down, or one thread too many after the setting went down.
-                    threads.remove(Thread.currentThread());
-                    return;
+            }
+        } catch (Throwable t) {
+            escaped = t;
+        } finally {
+            if (escaped != null) {
+                synchronized (this) {
+                    threads.remove(slot);
+                    pool.died(slot, escaped, clock.getAsLong());
+                    notifyAll();
                 }
-                task = queue.poll();
             }
-            // A job cancelled or ended while it waited has no use for the result.
-            if (task.entry.cancelReason != null || task.entry.state.finished()) continue;
-            long start = clock.getAsLong();
-            Object result = null;
-            Throwable error = null;
-            try {
-                result = task.work.get();
-            } catch (VirtualMachineError fatal) {
-                throw fatal;
-            } catch (Throwable t) {
-                error = t;
-            }
-            deliver.deliver(task.entry, result, error, Math.max(0, clock.getAsLong() - start));
         }
     }
 }

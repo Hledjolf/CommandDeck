@@ -19,6 +19,7 @@ CommandDeck turns every command in the game into a button: a form with a field p
 | `README.md` | This spec. |
 | `command-sidecar.schema.json` | JSON Schema (2020-12) for the format. Point your editor at it to get completion and checks. |
 | `commands.json` | A complete example. Copy it into your mod and edit it. |
+| `examples/calendar-and-seasons.json` | A real sidecar: Calendar and Seasons 1.1.0's, with subcommands, usage variants, a confirm-first command and two presets. |
 
 ## Quick start
 

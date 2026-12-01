@@ -1,0 +1,174 @@
+{
+  "type": "object",
+  "required": [
+    "actor",
+    "actor_is_player",
+    "kind",
+    "place"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "actor_is_player": {
+      "type": "boolean"
+    },
+    "kind": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:.+$"
+    },
+    "target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "entity"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "entity": {
+              "type": "string",
+              "minLength": 1
+            },
+            "role": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*:.+$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "block"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "block": {
+              "type": "object",
+              "required": [
+                "position",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "position": {
+                  "$ref": "#/$defs/position"
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "item"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "place"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "place": {
+              "$ref": "#/$defs/place_ref"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "faction"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "faction": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "instrument": {
+      "type": "object",
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        }
+      }
+    },
+    "place": {
+      "type": "object",
+      "required": [
+        "world",
+        "position"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "world": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/position"
+        },
+        "place": {
+          "$ref": "#/$defs/place_ref"
+        }
+      }
+    },
+    "witnesses": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "detail": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object"
+      }
+    }
+  },
+  "$defs": {
+    "place_ref": {
+      "type": "string",
+      "pattern": "^place:[a-z][a-z0-9_]*:.+$"
+    },
+    "position": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -100000000000,
+        "maximum": 100000000000,
+        "x-decimals": 3
+      },
+      "minItems": 2,
+      "maxItems": 3
+    }
+  }
+}

@@ -27,6 +27,17 @@ public final class Scheduler {
 
     public interface Log {
         void warn(String message);
+
+        /** A serious failure (a computation's heap ran out, workers stopped), with its stack trace if any. */
+        default void severe(String message, Throwable error) {
+            if (error == null) {
+                warn(message);
+                return;
+            }
+            java.io.StringWriter w = new java.io.StringWriter();
+            error.printStackTrace(new java.io.PrintWriter(w));
+            warn(message + System.lineSeparator() + w);
+        }
     }
 
     /** Told when a job ends, after its listeners. */
@@ -38,6 +49,11 @@ public final class Scheduler {
     public interface Offload {
         /** Whether there are any workers at all. */
         boolean available();
+
+        /** Why {@link #available()} is false: {@code no workers}, or {@code workers stopped} after too many deaths. */
+        default String unavailableReason() {
+            return "no workers";
+        }
 
         /** Reserves a place in the queue for one computation; false if it's full or there are no workers. */
         boolean reserve();
@@ -110,9 +126,11 @@ public final class Scheduler {
 
     /**
      * A computation came back, on this thread. The job is eligible again, and its next step reads the result; a
-     * job that ended meanwhile drops it. In strict mode, a computation that touched the game fails its job.
+     * job that ended meanwhile drops it. {@code failure}: the computation failed (it threw, ran too long, or workers
+     * stopped), so the job fails with that reason and its next step isn't called (since 1.1). In strict mode, a
+     * computation that touched the game fails its job with {@code touched the game off-thread}.
      */
-    void deliver(Entry e, Object result, Throwable error, long micros) {
+    void deliver(Entry e, Object result, String failure, Throwable error, long micros) {
         e.workerMicros += micros;
         if (e.state.finished() || e.state != JobState.COMPUTING) return;
         if (error != null && strict && offThread.test(error)) {
@@ -120,8 +138,11 @@ public final class Scheduler {
             end(e, JobState.FAILED, null, "touched the game off-thread");
             return;
         }
+        if (failure != null) {
+            end(e, JobState.FAILED, null, failure);
+            return;
+        }
         e.computed = result;
-        e.computeError = error;
         e.state = JobState.RUNNING;
     }
 
@@ -359,7 +380,7 @@ public final class Scheduler {
             offload.offer(e, c.work());
             return r;
         }
-        return Step.failed(offload.available() ? "no worker room" : "no workers");
+        return Step.failed(offload.available() ? "no worker room" : offload.unavailableReason());
     }
 
     /** Cancels, pauses and resumes what was asked for since the last tick. */
@@ -412,10 +433,6 @@ public final class Scheduler {
 
         @Override
         public Object result() {
-            Throwable t = entry.computeError;
-            if (t instanceof RuntimeException re) throw re;
-            if (t instanceof Error err) throw err;
-            if (t != null) throw new IllegalStateException(t.getMessage(), t);
             return entry.computed;
         }
 

@@ -11,7 +11,10 @@ public interface Slice {
     /** Progress in the job's own units, for {@code /deck work} and the owner's window; {@code total} -1 when unknown. */
     void progress(long done, long total);
 
-    /** The last {@code compute}'s result; throws its error if the computation threw. Null before any. */
+    /**
+     * The last {@code compute}'s result. Null before any. Since 1.1, a computation that throws fails its job
+     * ({@code compute error: <class>}) and the next step isn't called, so this never throws.
+     */
     Object result();
 
     /**
@@ -23,7 +26,8 @@ public interface Slice {
 
     /**
      * False when there are no workers at all (none set, or a game without threads): {@link #workerRoom()} will never
-     * be true, and a {@code compute} fails the job ({@code no workers}). Use a sliced path, or tell the user.
+     * be true, and a {@code compute} fails the job ({@code no workers}, or {@code workers stopped} once worker threads
+     * died too often; since 1.1). Use a sliced path, or tell the user.
      */
     boolean workersAvailable();
 }

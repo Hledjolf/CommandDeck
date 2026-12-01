@@ -1,0 +1,183 @@
+{
+  "format": "commanddeck.commands",
+  "format_version": "1.0",
+  "mod": {
+    "id": "Hledjolf:CalendarSeasons",
+    "name": "Calendar and Seasons",
+    "version": "1.1.0"
+  },
+  "commands": [
+    {
+      "name": "date",
+      "label": "Today's date",
+      "description": "Shows today's date on the server's calendar.",
+      "category": "Calendar",
+      "examples": [
+        {
+          "line": "/date"
+        }
+      ]
+    },
+    {
+      "name": "date season",
+      "label": "The season",
+      "description": "Shows the season, and how many days are left until the next one.",
+      "category": "Calendar",
+      "examples": [
+        {
+          "line": "/date season"
+        }
+      ]
+    },
+    {
+      "name": "date months",
+      "label": "The months",
+      "description": "Lists the calendar's months, how long each one is, and its season.",
+      "category": "Calendar",
+      "examples": [
+        {
+          "line": "/date months"
+        }
+      ]
+    },
+    {
+      "name": "date set",
+      "label": "Set the date",
+      "description": "Changes today's date. Holidays and seasons follow the new date.",
+      "category": "Calendar",
+      "danger": "confirm",
+      "permission": "calendarseasons.set",
+      "args": [
+        {
+          "name": "day",
+          "type": "int",
+          "min": 1,
+          "max": 10000,
+          "description": "The day of the month."
+        },
+        {
+          "name": "month",
+          "type": "string",
+          "description": "The month, by name or number, such as Góa or 5. Names depend on the calendar: /date months lists them."
+        }
+      ],
+      "variants": [
+        {
+          "label": "With a year",
+          "args": [
+            {
+              "name": "day",
+              "type": "int",
+              "min": 1,
+              "max": 10000,
+              "description": "The day of the month."
+            },
+            {
+              "name": "month",
+              "type": "string",
+              "description": "The month, by name or number, such as Góa or 5. Names depend on the calendar: /date months lists them."
+            },
+            {
+              "name": "year",
+              "type": "int",
+              "min": -9999,
+              "max": 9999,
+              "description": "The year. Leave it out to keep the current one."
+            }
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "line": "/date set 14 Góa",
+          "explanation": "The 14th of Góa, this year."
+        },
+        {
+          "line": "/date set 25 12 2026",
+          "explanation": "Christmas Day, 2026, on the Gregorian calendar."
+        }
+      ]
+    },
+    {
+      "name": "holidays",
+      "label": "Holidays",
+      "description": "Lists today's holidays and the next few.",
+      "category": "Calendar",
+      "examples": [
+        {
+          "line": "/holidays"
+        }
+      ]
+    },
+    {
+      "name": "holidays list",
+      "label": "Coming holidays",
+      "description": "Lists holidays and other occasions from today on.",
+      "category": "Calendar",
+      "variants": [
+        {
+          "label": "Further ahead",
+          "args": [
+            {
+              "name": "days",
+              "type": "int",
+              "min": 0,
+              "max": 366,
+              "default": 7,
+              "description": "How many days ahead to look."
+            }
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "line": "/holidays list 30",
+          "explanation": "Everything in the next month."
+        }
+      ]
+    },
+    {
+      "name": "holidays reload",
+      "label": "Reload holidays",
+      "description": "Re-reads the holiday files after they've been edited by hand, and reports any problems.",
+      "category": "Calendar",
+      "permission": "calendarseasons.events",
+      "examples": [
+        {
+          "line": "/holidays reload"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "id": "date-and-season",
+      "name": "Date and season",
+      "description": "Today's date, then the season and how long it lasts.",
+      "category": "Calendar",
+      "macro": {
+        "type": "sequence",
+        "steps": [
+          {
+            "type": "command",
+            "line": "/date"
+          },
+          {
+            "type": "command",
+            "line": "/date season"
+          }
+        ]
+      }
+    },
+    {
+      "id": "coming-month",
+      "name": "The month ahead",
+      "description": "Every holiday and occasion in the next 30 days.",
+      "category": "Calendar",
+      "macro": {
+        "type": "command",
+        "line": "/holidays list 30"
+      }
+    }
+  ]
+}

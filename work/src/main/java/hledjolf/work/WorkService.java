@@ -21,7 +21,7 @@ import java.util.function.LongSupplier;
  * thread; a new job reaches its world's scheduler at that world's next tick.
  */
 public final class WorkService implements Work {
-    public static final String API_VERSION = "1.0";
+    public static final String API_VERSION = "1.1";
 
     /** What the adapter knows about the game. */
     public interface Host {
@@ -45,14 +45,22 @@ public final class WorkService implements Work {
 
     /**
      * The operator's settings, in microseconds; {@code strict} is {@code work_strict}, for testing;
-     * {@code workerThreads} and {@code workerQueue} are {@code work_worker_threads} and {@code work_worker_queue}.
+     * {@code workerThreads} and {@code workerQueue} are {@code work_worker_threads} and {@code work_worker_queue};
+     * {@code computeLimitSeconds} is {@code work_compute_limit_s} (since 1.1).
      */
     public record Limits(long budgetMicros, long budgetMinMicros, int maxJobs, int maxJobsPerOwner, boolean strict,
-                         int workerThreads, int workerQueue) {
-        public static final Limits DEFAULTS = new Limits(4000, 500, 64, 16, false, 1, 8);
+                         int workerThreads, int workerQueue, int computeLimitSeconds) {
+        public static final int COMPUTE_LIMIT_DEFAULT = 60;
+        public static final Limits DEFAULTS = new Limits(4000, 500, 64, 16, false, 1, 8, COMPUTE_LIMIT_DEFAULT);
+
+        /** The 1.0 settings, with the default time limit. */
+        public Limits(long budgetMicros, long budgetMinMicros, int maxJobs, int maxJobsPerOwner, boolean strict,
+                      int workerThreads, int workerQueue) {
+            this(budgetMicros, budgetMinMicros, maxJobs, maxJobsPerOwner, strict, workerThreads, workerQueue, COMPUTE_LIMIT_DEFAULT);
+        }
     }
 
-    private record Computed(Entry entry, Object result, Throwable error, long micros) {}
+    private record Computed(Entry entry, Object result, String failure, Throwable error, long micros) {}
 
     private final Host host;
     private final LongSupplier clock;
@@ -68,17 +76,23 @@ public final class WorkService implements Work {
     private long nextSeq;
 
     public WorkService(Host host, LongSupplier microsClock, Scheduler.Log log) {
+        this(host, microsClock, log, null);
+    }
+
+    /** With fake worker threads, for the test harness ({@link Workers.Threads}). */
+    WorkService(Host host, LongSupplier microsClock, Scheduler.Log log, Workers.Threads fakeThreads) {
         this.host = host;
         this.clock = microsClock;
         this.log = log;
-        this.workers = new Workers(microsClock, (e, result, error, micros) ->
-            computed.computeIfAbsent(e.world, w -> new ConcurrentLinkedQueue<>()).add(new Computed(e, result, error, micros)));
-        workers.limits(limits.workerThreads(), limits.workerQueue());
+        this.workers = new Workers(microsClock, (e, result, failure, error, micros) ->
+            computed.computeIfAbsent(e.world, w -> new ConcurrentLinkedQueue<>()).add(new Computed(e, result, failure, error, micros)), log,
+            fakeThreads);
+        workers.limits(limits.workerThreads(), limits.workerQueue(), limits.computeLimitSeconds() * 1_000_000L);
     }
 
     public void limits(Limits l) {
         limits = l;
-        workers.limits(l.workerThreads(), l.workerQueue());
+        workers.limits(l.workerThreads(), l.workerQueue(), l.computeLimitSeconds() * 1_000_000L);
         for (String world : schedulers.keySet()) host.onWorldThread(world, () -> {
             Scheduler s = schedulers.get(world);
             if (s != null) {
@@ -176,9 +190,10 @@ public final class WorkService implements Work {
         if (q != null) {
             for (Entry e; (e = q.poll()) != null;) s.add(e);
         }
+        workers.check();
         Queue<Computed> done = computed.get(world);
         if (done != null) {
-            for (Computed c; (c = done.poll()) != null;) s.deliver(c.entry, c.result, c.error, c.micros);
+            for (Computed c; (c = done.poll()) != null;) s.deliver(c.entry, c.result, c.failure, c.error, c.micros);
         }
         s.tick();
     }
@@ -203,9 +218,24 @@ public final class WorkService implements Work {
         }
     }
 
+    /** The worker threads, for the test harness. */
+    Workers workers() {
+        return workers;
+    }
+
     /** Computations waiting for a worker. */
     public int workersWaiting() {
         return workers.waiting();
+    }
+
+    /** Worker threads started in place of dead or abandoned ones since start (since 1.1, for {@code /deck work}). */
+    public int workersReplaced() {
+        return workers.replaced();
+    }
+
+    /** Whether worker threads are available: false with none set, or after they stopped (since 1.1). */
+    public boolean workersAvailable() {
+        return workers.available();
     }
 
     /**

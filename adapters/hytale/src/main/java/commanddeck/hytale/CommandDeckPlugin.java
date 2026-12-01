@@ -62,6 +62,9 @@ public final class CommandDeckPlugin extends JavaPlugin {
     private HytaleConditions conditions;
     /** The shared work slicer this process hosts. */
     private HytaleWork work;
+    /** Since 1.4: the event bus and the near and block watches. */
+    private HytaleEvents events;
+    private hledjolf.conditions.Watches watches;
     private hledjolf.power.PowerService power;
     private LockedDeck deck;
     private volatile CommandCatalog catalog;
@@ -129,6 +132,14 @@ public final class CommandDeckPlugin extends JavaPlugin {
             getLogger().atWarning().log("[CommandDeck] Another work slicer is already installed");
         }
         getEntityStoreRegistry().registerSystem(new HytaleWork.Ticker(work.service, getLogger()));
+        // The event bus (1.4): delivered last in each world's tick. Then the watches and the block index, as jobs.
+        HytaleFacts blockFacts = new HytaleFacts();
+        events = new HytaleEvents(conditionLibrary, blockFacts, getLogger());
+        if (!hledjolf.events.api.Installed.install(events.bus)) {
+            getLogger().atWarning().log("[CommandDeck] Another event bus is already installed");
+        }
+        getChunkStoreRegistry().registerSystem(new HytaleEvents.Deliver(events.bus, getLogger()));
+        watches = conditionLibrary.startWatches(work.service, HytaleEvents.SELF, events.emitter(), settings.watchLimits());
         // And the power ratings: the scale's tables are in the jar, so they're ready before the assets load.
         hledjolf.power.HytaleTable powerTable = hledjolf.power.HytaleTable.load();
         power = new hledjolf.power.PowerService(powerTable, new HytalePower(new HytaleFacts()));
@@ -155,8 +166,22 @@ public final class CommandDeckPlugin extends JavaPlugin {
             String id = e.getPlayerRef().getUuid().toString();
             windows.remove(id);
             work.service.playerLeft(id);
+            if (watches != null) watches.subjectLeft(id, "disconnected");
+            DeckCommand.stopWatching(id);
         });
-        getEventRegistry().registerGlobal(RemoveWorldEvent.class, e -> work.service.worldClosed(e.getWorld().getName()));
+        getEventRegistry().registerGlobal(com.hypixel.hytale.server.core.event.events.player.DrainPlayerFromWorldEvent.class, e -> {
+            // Leaving a world for another: near watches there say so at once (their check would find it too).
+            com.hypixel.hytale.server.core.entity.UUIDComponent u = e.getHolder().getComponent(com.hypixel.hytale.server.core.entity.UUIDComponent.getComponentType());
+            if (u != null && watches != null) {
+                String id = u.getUuid().toString();
+                com.hypixel.hytale.server.core.universe.world.World from = e.getSourceWorld();
+                if (from != null) from.execute(() -> watches.subjectLeft(id, "left_world"));
+            }
+        });
+        getEventRegistry().registerGlobal(RemoveWorldEvent.class, e -> {
+            work.service.worldClosed(e.getWorld().getName());
+            events.bus.worldClosed(e.getWorld().getName());
+        });
     }
 
     private synchronized void boot() {
@@ -165,6 +190,13 @@ public final class CommandDeckPlugin extends JavaPlugin {
             getLogger().atInfo().log("[CommandDeck] conditions: %s", conditions.seed(conditionLibrary));
         } catch (RuntimeException e) {
             getLogger().atWarning().withCause(e).log("[CommandDeck] Couldn't read the game's weathers, fluids and items for conditions");
+        }
+        try {
+            java.util.List<hledjolf.conditions.api.RegistryEntry> tags = HytaleBlocks.tags();
+            conditionLibrary.registerEntries("block_tag", tags, HytaleConditions.OWNER);
+            getLogger().atInfo().log("[CommandDeck] blocks: %d block types in Hytale's groups and categories (block_tag)", tags.size());
+        } catch (RuntimeException e) {
+            getLogger().atWarning().withCause(e).log("[CommandDeck] Couldn't read the game's block groups for block_tag");
         }
         String loaded = load();
         ratePower();
@@ -261,11 +293,15 @@ public final class CommandDeckPlugin extends JavaPlugin {
     private void applySettings() {
         deck.setLimits(settings.limits());
         work.service.limits(settings.workLimits());
+        if (watches != null) watches.limits(settings.watchLimits());
+        if (events != null) events.bus.limits(settings.eventLimits());
         deck.setEnabled(settings.enabled());
     }
 
     private String load() {
         int registryEntries = conditions.port().readRegistryFiles(getDataDirectory().resolve("registries"), hostLog::warn);
+        int selectorFiles = readSelectors(getDataDirectory().resolve("selectors"));
+        if (events != null) events.bus.resume(null);
         Sidecars sidecars = HytaleSidecars.load(getDataDirectory(), hostLog);
         HytaleCommands found = new HytaleCommands();
         CommandCatalog cat = CommandCatalog.build(found, sidecars);
@@ -282,7 +318,51 @@ public final class CommandDeckPlugin extends JavaPlugin {
         for (Problem w : calls) getLogger().atWarning().log("[CommandDeck] %s: %s", w.code(), w.message());
         return cat.commands().size() + " commands (" + described + " described by sidecars), " + sidecars.effective().size()
             + " sidecars, " + cat.presets().size() + " presets, " + n + " saved macros, " + registryEntries + " registry entries from files, "
+            + selectorFiles + " named selectors from files, "
             + (cat.warnings().size() + calls.size()) + " warnings.";
+    }
+
+    /**
+     * The server's named selectors (1.4): every {@code .json} file in {@code selectors}, format
+     * {@code hledjolf.blocks.selectors} 1.0, names in the {@code server} namespace only. Returns how many were read.
+     */
+    @SuppressWarnings("unchecked")
+    private int readSelectors(java.nio.file.Path dir) {
+        conditionLibrary.clearServerSelectors();
+        if (!java.nio.file.Files.isDirectory(dir)) return 0;
+        int n = 0;
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(dir)) {
+            for (java.nio.file.Path f : files.filter(x -> x.toString().endsWith(".json")).sorted().toList()) {
+                Object doc;
+                try {
+                    doc = hledjolf.conditions.Jv.parse(java.nio.file.Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
+                } catch (java.io.IOException | RuntimeException e) {
+                    hostLog.warn("selectors/" + f.getFileName() + " can't be read: " + e.getMessage());
+                    continue;
+                }
+                if (!(doc instanceof Map<?, ?> m) || !"hledjolf.blocks.selectors".equals(m.get("format")) || !(m.get("selectors") instanceof Map<?, ?> sels)) {
+                    hostLog.warn("selectors/" + f.getFileName() + " isn't a hledjolf.blocks.selectors file");
+                    continue;
+                }
+                for (Map.Entry<?, ?> e : ((Map<Object, Object>) sels).entrySet()) {
+                    hledjolf.conditions.api.Registered r = conditionLibrary.registerServerSelector(String.valueOf(e.getKey()), hledjolf.conditions.Jv.write(e.getValue()));
+                    if (r.ok()) n++;
+                    else hostLog.warn("selectors/" + f.getFileName() + ": " + e.getKey() + " refused: " + r.reason());
+                }
+            }
+        } catch (java.io.IOException e) {
+            hostLog.warn("selectors/ can't be listed: " + e.getMessage());
+        }
+        return n;
+    }
+
+    /** The event bus and the watches, for {@code /deck events}; null before setup. */
+    HytaleEvents events() {
+        return events;
+    }
+
+    hledjolf.conditions.Watches watches() {
+        return watches;
     }
 
     /** The current command list (rebuilt on reload); null before boot. */

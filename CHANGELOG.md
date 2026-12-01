@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.4.0 (2026-11-29)
+
+Tested on Hytale server 0.7.7.
+
+- **`/deck events` (operators):** lists the event types other mods use, their subscriptions (slowest first) and the server's watches. `/deck events watch <pattern>` prints matching events in your chat as they happen, until `/deck events watch off`. `/deck events resume <mod>` brings back a listener that was suspended for being too slow.
+- **Background work can't stall anymore.** One mod's long calculation that crashes, runs out of memory or runs for more than a minute fails only its own job; the other mods' jobs carry on. `/deck work` says when a worker thread had to be replaced.
+- **New settings:**
+  - `WorkComputeLimitSeconds` (default 60);
+  - `NearCheckTicks` (5), `NearMaxWatches` (20000) and `NearMaxWatchesPerMod` (10000);
+  - `BlockIndexKb` (16384) and `BlockIndexRebuildTicks` (20);
+  - `EventQueueMax` (4096) and `EventBudgetMs` (2).
+- **Named block selectors from files:** server owners can name their own selectors in `selectors/`. They're read at start and on `/deck reload`.
+- **For mod authors:**
+  - **Blocks** in the condition library (now 1.2).
+    - A block selector names "these blocks" by id, Hytale's own groups, state, rotation, region and conditions.
+    - Two new conditions: `near` (a point, a place, or blocks a selector matches) and `block` (the block at a spot is in a given state or turn).
+    - Places, which another mod resolves.
+    - Near watches and block watches report changes as events.
+    - `find` searches a region for blocks.
+  - **An event bus** (`hledjolf.events.api` 1.0, `Events.lookup()`). Register event types, emit them and subscribe. Events are delivered at the end of the tick, on the world's thread.
+  - **The shared deed record**, `core.deed`: one event for "a character did something meaningful", for every mod to emit and listen to.
+  - The work slicer is now at 1.1.
+
+## 1.3.1 (2026-11-19)
+
+Tested on Hytale server 0.7.7.
+
+- **`/deck blank`:** sends you lots of blank lines, to push the chat out of view, for a clean screenshot for example. Hytale has no way to clear chat, so scrolling up still shows it.
+
 ## 1.3.0 (2026-11-14)
 
 Tested on Hytale server 0.7.7.

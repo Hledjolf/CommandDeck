@@ -49,9 +49,8 @@ final class Entry implements JobHandle {
     long steps;
     /** For strict mode: the step numbers of its recent overruns of 200 µs or more, its first step not counted. */
     final ArrayDeque<Long> bigOverrunsAt = new ArrayDeque<>();
-    /** The last computation's result or error, for {@link hledjolf.work.api.Slice#result()}. */
+    /** The last computation's result, for {@link hledjolf.work.api.Slice#result()}. */
     Object computed;
-    Throwable computeError;
     boolean overrunLogged;
     private final long[] window = new long[RECENT_TICKS];
 
