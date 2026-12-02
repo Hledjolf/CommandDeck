@@ -48,8 +48,10 @@ public final class EventBus implements Events {
     public static final int SUSPEND_OVER = 10;
     public static final int SUSPEND_WINDOW = 20;
     public static final String DEED = "core.deed";
+    /** A drop made final by the loot applier (since 1.4.1, {@code loot.md}). */
+    public static final String LOOT_DROPPED = "core.loot_dropped";
     /** CommandDeck's own events, which only the library emits. */
-    public static final Set<String> LIBRARY_ONLY = Set.of("core.near_enter", "core.near_leave", "core.block_changed");
+    public static final Set<String> LIBRARY_ONLY = Set.of("core.near_enter", "core.near_leave", "core.block_changed", LOOT_DROPPED);
 
     private static final Pattern TYPE = Pattern.compile("^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$");
     private static final Pattern SUBSCRIBE = Pattern.compile("^[a-z][a-z0-9_]*\\.(\\*|[a-z][a-z0-9_]*)$");
@@ -261,15 +263,16 @@ public final class EventBus implements Events {
         return emitAs(library, type, Jv.write(payload), world, owner, true);
     }
 
-    /** An emit whose emitter is already known: the adapter's {@link #emit}, and the test harness. */
+    /**
+     * An emit whose emitter is already known: the adapter's {@link #emit}, and the test harness. From any thread
+     * (since 1.4.1, {@code events.md}; 1.4.0 already took a plain thread's): the event goes to the named world's
+     * queue and is delivered on that world's thread, in order.
+     */
     @SuppressWarnings("unchecked")
     public Emitted emitAs(String emitter, String type, String payloadJson, String world, String owner, boolean asLibrary) {
-        if (!host.onGameThread()) {
-            return Emitted.refused("wrong_thread", null, "Events are emitted on the game's thread; a computation hands its result to its job, and the job emits.");
-        }
         TypeEntry t = type == null ? null : types.get(type);
         if (t == null) return Emitted.refused("unknown_type", null, "No event type " + type + " is registered.");
-        if (LIBRARY_ONLY.contains(type) && !asLibrary) return Emitted.refused("reserved", null, type + " is emitted only by CommandDeck's own watches.");
+        if (LIBRARY_ONLY.contains(type) && !asLibrary) return Emitted.refused("reserved", null, type + " is emitted only by CommandDeck.");
         Object parsed;
         try {
             parsed = Jv.parse(payloadJson == null ? "" : payloadJson);
@@ -352,6 +355,20 @@ public final class EventBus implements Events {
         Sub s = new Sub(owner, pattern, filter, listener, false);
         subs.add(s);
         return s;
+    }
+
+    /**
+     * Whether any subscription (or an operator's watch) would get an event of this type now, whatever its filter: so an
+     * emitter can skip building events nobody hears ({@code core.loot_dropped}).
+     */
+    public boolean heard(String type) {
+        if (type == null) return false;
+        for (Sub s : subs) {
+            if (s.cancelled || s.suspended) continue;
+            if (s.pattern.equals("*") || s.pattern.equals(type)
+                || (s.pattern.endsWith(".*") && type.startsWith(s.pattern.substring(0, s.pattern.length() - 1)))) return true;
+        }
+        return false;
     }
 
     /** An operator's {@code /deck events watch <pattern>}: {@code *} allowed, not counted, never suspended. */
@@ -561,10 +578,23 @@ public final class EventBus implements Events {
         own("core.block_changed", "{\"type\": \"object\", \"required\": [\"watch\", \"position\", \"before\", \"after\"], \"properties\": {\"watch\": "
             + WATCH + ", \"position\": " + POSITION + ", \"before\": " + BLOCK + ", \"after\": " + BLOCK + "}}", "A watched block changed (blocks.md)");
         own(DEED, deedSchema(), "A character did something meaningful (deed.md)");
+        own(LOOT_DROPPED, LOOT_DROPPED_SCHEMA, "A drop is final, before its items land (loot.md)", "1.4.1");
     }
 
+    /** {@code core.loot_dropped}'s payload ({@code loot.md}, "The {@code core.loot_dropped} event"). */
+    public static final String LOOT_DROPPED_SCHEMA = "{\"type\": \"object\", \"required\": [\"source\", \"list_swapped\", \"stacks\", \"fingerprint\"],"
+        + " \"properties\": {\"source\": {\"type\": \"object\", \"required\": [\"kind\", \"id\"], \"properties\": {\"kind\": {\"enum\": [\"block\", \"mob\","
+        + " \"container\", \"list\"]}, \"id\": {\"type\": \"string\"}}}, \"list\": {\"type\": \"string\"}, \"list_swapped\": {\"type\": \"boolean\"},"
+        + " \"position\": " + POSITION + ", \"world\": {\"type\": \"string\"}, \"actor\": {\"type\": \"string\"},"
+        + " \"stacks\": {\"type\": \"array\", \"items\": {\"type\": \"array\", \"minItems\": 2, \"maxItems\": 2}},"
+        + " \"fingerprint\": {\"type\": \"string\"}, \"owner\": {\"type\": \"string\"}}}";
+
     private void own(String type, String schema, String description) {
-        Registered r = register(new EventTypeRegistration(type, library, schema, description, "1.4"), true);
+        own(type, schema, description, "1.4");
+    }
+
+    private void own(String type, String schema, String description, String since) {
+        Registered r = register(new EventTypeRegistration(type, library, schema, description, since), true);
         if (!r.ok()) throw new IllegalStateException("Can't register " + type + ": " + r.reason());
     }
 

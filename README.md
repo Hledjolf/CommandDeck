@@ -4,7 +4,7 @@
 
 Every button shows the exact command line it runs, so the window teaches the commands instead of hiding them.
 
-Status: **1.3.0**. Tested on Hytale server **0.7.7**.
+Status: **1.4.1**. Tested on Hytale server **0.7.7**.
 
 ## What it does
 
@@ -17,6 +17,7 @@ Status: **1.3.0**. Tested on Hytale server **0.7.7**.
 - **Favorites.** Star a command, and filter the list to your favorites.
 - **Macros.** Build them in the Macros tab from four kinds of steps: a command, a sequence, a repeat (N times) and a wait (ticks or seconds). Each player has their own macros; the server can have shared ones, and mods can ship ready-made presets.
 - **Runs tab.** Every run going now, with a Stop button.
+- **Loot rules and bonuses** (from 1.4.1). Server owners can change what drops with rule files in `loot/` (let an item drop only while a condition holds, scale it, add to it or swap it), and give players bonuses with files in `bonus/`. Other mods do the same through CommandDeck, so their drop changes and bonuses add up in one place instead of overwriting each other.
 
 ## Safety
 
@@ -29,7 +30,7 @@ Status: **1.3.0**. Tested on Hytale server **0.7.7**.
 
 ## Install
 
-1. Put `CommandDeck-1.3.0.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
+1. Put `CommandDeck-1.4.1.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
 2. Nothing else is needed.
 3. Type `/deck`.
 
@@ -48,6 +49,7 @@ Status: **1.3.0**. Tested on Hytale server **0.7.7**.
 | `/deck alive <player>` | Fails unless that player is online and alive, so a macro stops there |
 | `/deck work` | Lists other mods' long jobs; `pause`, `resume` or `stop <id>`, or `stop all <mod>` (operators) |
 | `/deck events` | Lists event types, subscriptions and watches; `watch <pattern>` or `watch off` prints events in your chat; `resume <mod>` restores a suspended listener (operators) |
+| `/deck bonus <player> <kind> [key=value ...]` | A player's bonus of that kind right now: every contribution, whether it counted, the sum and the value (operators). `/deck bonus kinds` lists the kinds |
 | `/deck help` | Shows this list |
 
 `/deck` works from the server console too, apart from opening the window.
@@ -56,7 +58,7 @@ Status: **1.3.0**. Tested on Hytale server **0.7.7**.
 
 - `commanddeck.use`: use CommandDeck on a server. In singleplayer everyone may use it by default (see the settings).
 - `commanddeck.macros.edit`: save your own macros. Operators may always.
-- `commanddeck.operator`: `/deck stop all`, `/deck reload`, `/deck work` and `/deck events`. The singleplayer world's owner and the console have it.
+- `commanddeck.operator`: `/deck stop all`, `/deck reload`, `/deck work`, `/deck events` and `/deck bonus`. The singleplayer world's owner and the console have it.
 - `commanddeck.run_others` (from 1.1.0): lets another mod run a macro *for* another player, filling `{target}` with their name (Generous Operator's gifts). The commands still run with your own permissions.
 - `commanddeck.heal` (from 1.2.0): the `heal` preset, which fills the target's health and stamina after checking they're alive.
 
@@ -95,8 +97,14 @@ The settings are in `mods/Hledjolf_CommandDeck/config.json`. With [Mod Settings 
 | `BlockIndexRebuildTicks` | 20 | A part of the world that keeps changing (flowing water, fire) is re-indexed at most this often. |
 | `EventQueueMax` | 4096 | How many events may wait for delivery in one world. |
 | `EventBudgetMs` | 2 | The most time events may take to deliver in one tick of one world; the rest wait for the next. |
+| `LootQuantityCap` | 1.0 | Bonuses to how many items drop add up, then level off toward this: 1.0 is at most twice as many. 0 turns them off. |
+| `LootExtraRollCap` | 1.0 | Bonuses that roll a drop again add up, then level off toward this many extra rolls on average. 0 turns them off. |
+| `LootPowerOptIn` | false | Off: an item a rule adds that is stronger than the area allows, or that the power scale can't rate, is held back. On: it drops anyway. |
+| `LootApprovedItems` | (none) | Item ids, separated by commas, that a rule may add whatever the power check says: for other mods' items the scale can't rate yet. |
+| `BonusCaps` | (none) | The most a kind of bonus can reach, as `kind=cap` pairs separated by commas. 0 turns that bonus off. Drop bonuses use the two loot caps above. |
+| `DeedsVanilla` | true | Tells other mods (skills, factions, chronicles) when a player kills a creature or another player. |
 
-Saved data lives next to it: `macros/server/` (the server's macros), `macros/players/<uuid>/` (each player's), `prefs/` (favorites and history), `sidecars/` (the owner's sidecar overrides), `registries/` (your own item, weather, fluid and block groups for conditions), `selectors/` (your own named block selectors, `server:<name>`) and `runs.log`.
+Saved data lives next to it: `macros/server/` (the server's macros), `macros/players/<uuid>/` (each player's), `prefs/` (favorites and history), `sidecars/` (the owner's sidecar overrides), `registries/` (your own item, weather, fluid and block groups for conditions), `selectors/` (your own named block selectors, `server:<name>`), `loot/` (your own loot rules, from 1.4.1), `bonus/` (your own bonus rules, from 1.4.1) and `runs.log`.
 
 ## Compatibility
 
@@ -125,6 +133,10 @@ CommandDeck 1.4.0 brings the condition library to 1.2 and the work slicer to 1.1
 - **Blocks.** A block selector names blocks by id, Hytale's own groups (`block_tag`), state, rotation, region and conditions. Use it in the new conditions `near` and `block`, or ask about one block with `matchesBlock`. Places are named spots another mod resolves (`registerPlaceSource`). Near watches and block watches (`watchNear`, `watchBlocks`) report enter, leave and change as events, and `find` searches a region.
 - **The event bus** (`hledjolf.events.api` 1.0, `Events.lookup()`): register a type with a schema, emit, and subscribe to a type or a whole namespace. It includes `core.deed`, the shared record of a meaningful act.
 - **Workers that fail:** a computation that throws or runs too long fails its own job, and the worker carries on.
+
+CommandDeck 1.4.1 adds two shared libraries, and the events can now be emitted from any thread.
+- **Loot rules** (`hledjolf.loot.api` 1.0, `Loot.lookup()`): change what drops without editing a drop table. A rule is a `gate` (an item drops only while a condition holds), a `scale` (more of it, or extra rolls, summed and capped), an `add` (an item or a roll of a list) or a `swap` (an item, or the list a source rolls). Rules apply to blocks broken, mobs killed and chests generated, in one fixed order, and what they add is checked against the power scale. Register your own drop lists (`registerList`) and roll them with every rule applied (`roll`). `odds(source, actor)` gives a player's exact odds with every rule applied, with a fingerprint of the rules behind them, and `core.loot_dropped` announces every final drop. Kills by players are `core.deed` events of kind `hytale:kill`.
+- **Bonuses** (`hledjolf.bonus.api` 1.0, `Bonuses.lookup()`): one way for any mod to give a player a bonus. The mod that reads a bonus registers its kind; any mod adds to it with a rule (data) or a provider (code). Bonuses in one group don't stack: only the largest counts. The sum goes through one curve and a cap, and every answer says who gave what. Drop quantity and extra rolls are two such kinds, `core:loot_quantity` and `core:loot_extra_roll`, so a skill or a buff raises drops without a loot rule.
 
 ## License
 

@@ -458,6 +458,12 @@ final class HytaleFacts implements GameFacts {
         return HytaleBlocks.blockAt(world, x, y, z);
     }
 
+    @Override
+    public Boolean onWorldThread(String world) {
+        World w = HytaleBlocks.world(world);
+        return w == null ? null : w.isInThread();
+    }
+
     @Override public Set<String> rotationAxes() { return Set.of("yaw", "pitch", "roll"); }
 
     /** Measured 2026-11-27: yaw 90 turns +x toward -z. */

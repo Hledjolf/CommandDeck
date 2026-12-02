@@ -1,0 +1,565 @@
+package hledjolf.loot;
+
+import hledjolf.conditions.Jv;
+import hledjolf.conditions.Library;
+import hledjolf.conditions.api.BlockPos;
+import hledjolf.conditions.api.Context;
+import hledjolf.loot.api.ItemCount;
+import hledjolf.loot.api.Loot;
+import hledjolf.loot.api.Odds;
+import hledjolf.loot.api.Registered;
+import hledjolf.loot.api.Source;
+import hledjolf.power.api.Power;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * The loot rules: what mods and the server's files registered, the drop lists (the game's, read in by the adapter,
+ * and the mods'), and the engine that applies the rules to a drop in the fixed order. Registering is safe from any
+ * thread; a drop is applied on the thread the game drops it on, and each drop works on its own copy of the rules.
+ */
+public final class LootService implements Loot {
+    public static final String API_VERSION = "1.0";
+    /** The owner of the rules in the server's {@code loot} folder. */
+    public static final String SERVER = "server";
+    /** The server files' format and version. */
+    public static final String FORMAT = "hledjolf.loot.rules";
+    public static final String FORMAT_VERSION = "1.0";
+    static final int MAX_PER_MOD = 1024;
+    static final int MAX_TOTAL = 8192;
+    private static final String NAME = "^[a-z0-9_./-]+$";
+
+    /**
+     * The operator's settings, read for every drop so a change applies at once.
+     *
+     * @param quantityCap {@code loot_quantity_cap}: the most a quantity bonus approaches (1.0: at most twice as many)
+     * @param extraRollCap {@code loot_extra_roll_cap}: the most an extra-roll bonus approaches (1.0: one more roll)
+     * @param powerOptIn {@code loot_power_opt_in}: extras over the zone's Hard band, and extras the scale can't rate,
+     *     are kept
+     * @param approvedItems {@code loot_approved_items} (since 1.4.1): item ids that pass the power check whatever it
+     *     says, as the game names them or as the power ratings do
+     */
+    public record Settings(double quantityCap, double extraRollCap, boolean powerOptIn, Set<String> approvedItems) {
+        public static final Settings DEFAULTS = new Settings(1.0, 1.0, false, Set.of());
+
+        public Settings {
+            approvedItems = approvedItems == null ? Set.of() : Set.copyOf(approvedItems);
+        }
+
+        public Settings(double quantityCap, double extraRollCap, boolean powerOptIn) {
+            this(quantityCap, extraRollCap, powerOptIn, Set.of());
+        }
+    }
+
+    /** What the game adapter answers. */
+    public interface Host {
+        /** The zone at a place, for the power check; null when it isn't known (the check is then skipped). */
+        Integer zoneAt(String world, BlockPos pos);
+
+        /** The power ratings' id for a game item id (Hytale's vanilla items are rated without {@code hytale:}). */
+        default String powerItemId(String itemId) {
+            return itemId;
+        }
+
+        /** The context a rule's {@code when} is evaluated in: the actor as {@code {self}}, the mob as {@code {target}}. */
+        default Context context(String actor, String target, String world, BlockPos pos) {
+            Context c = new Context(actor, target, null, null, 0);
+            return world != null && pos != null ? c.at(pos.centre(world)) : c;
+        }
+
+        /** A setting's name as the operator writes it ({@code loot_approved_items} on Hytale is {@code LootApprovedItems}). */
+        default String settingName(String key) {
+            return key;
+        }
+    }
+
+    /** Told of every drop {@link #roll} makes, for {@code core.loot_dropped}. */
+    public interface Rolled {
+        void rolled(String owner, Drop drop, Outcome outcome);
+    }
+
+    /**
+     * A drop as the adapter sees it before it lands.
+     *
+     * @param source where it comes from (its {@code list} is the list the source rolls)
+     * @param actor whoever broke, killed or opened, or null (a block that lost its support, a pet's kill)
+     * @param target the mob killed ({@code {target}}), or null
+     * @param world where, or null
+     * @param pos where, or null
+     * @param rolled what the game rolled, or null for the core to roll the source's list
+     */
+    public record Drop(Source source, String actor, String target, String world, BlockPos pos, List<ItemCount> rolled) {
+        public Drop {
+            if (source == null) throw new IllegalArgumentException("a drop needs its source");
+            rolled = rolled == null ? null : List.copyOf(rolled);
+        }
+    }
+
+    /**
+     * An extra the power check held back.
+     *
+     * @param rule the rule that added it, as {@code owner/name}
+     * @param overBy how far over the zone's Hard band the item alone is, in points (0 when it can't be placed)
+     * @param unratable true when the scale can't rate it (neither points nor zone, or an effect over the small
+     *     allowance), rather than it being over budget
+     */
+    public record Withheld(String rule, String item, long count, double overBy, boolean unratable) {
+        public Withheld(String rule, String item, long count, double overBy) {
+            this(rule, item, count, overBy, false);
+        }
+    }
+
+    /**
+     * A drop after the rules: the stacks to drop (the rolled stacks first, then additions), the extras withheld, and the
+     * list swaps that lost to another.
+     *
+     * @param list the list that was rolled (after a list swap), or null when none was
+     * @param listSwapped true when a list swap replaced the source's own list
+     * @param fingerprint the rules behind the drop ({@code ""}: none touched it); null when it wasn't asked for
+     *     ({@link #fingerprints})
+     */
+    public record Outcome(List<ItemCount> stacks, List<Withheld> withheld, List<String> overruled, String list, boolean listSwapped,
+                          String fingerprint) {
+        public Outcome {
+            stacks = List.copyOf(stacks);
+            withheld = List.copyOf(withheld);
+            overruled = List.copyOf(overruled);
+        }
+    }
+
+    final Library lib;
+    final Power power;
+    /** The shared bonus engine the scale runs on ({@code bonus.md}), or null: loot's own scale rules alone. */
+    volatile hledjolf.bonus.BonusService bonuses;
+    final Host host;
+    private final Supplier<Settings> settings;
+    final Consumer<String> log;
+    private final DoubleSupplier random;
+    /** Messages logged once each (an overruled list swap, a rule's withheld item). */
+    private final Set<String> logged = ConcurrentHashMap.newKeySet();
+
+    private record ListEntry(String owner, DropList.Node node) {}
+
+    /** The rules by kind and step, each in its order, and every list: what a drop reads, never changed. */
+    record Snapshot(List<Rule> listSwaps, List<Rule> adds, List<Rule> itemSwaps, List<Rule> gates, List<Rule> quantity,
+                    List<Rule> extraRolls, Map<String, DropList.Node> lists) {
+        static final Snapshot EMPTY = new Snapshot(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), Map.of());
+    }
+
+    private final Map<String, Rule> rules = new LinkedHashMap<>();
+    private final Map<String, ListEntry> modLists = new LinkedHashMap<>();
+    private final Map<String, String> namespaces = new HashMap<>();
+    private Map<String, DropList.Node> gameLists = Map.of();
+    /** Rules per mod, for the limit. */
+    private final Map<String, Integer> perMod = new HashMap<>();
+    /** What drops read; null after a change until the next drop builds it again. */
+    private volatile Snapshot snapshot = Snapshot.EMPTY;
+    /** Whether a drop's outcome carries its fingerprint (the adapter: only while {@code core.loot_dropped} is heard). */
+    private volatile BooleanSupplier fingerprints = () -> true;
+    private volatile Rolled rolled;
+
+    /**
+     * @param lib the condition library ({@code when}, block selectors, the registries)
+     * @param power the power ratings, or null (no power check)
+     * @param host the game adapter
+     * @param settings the operator's settings, or null for the defaults
+     * @param log where problems and once-only notes go
+     * @param random the random port for the game's drops ({@code null}: a thread-local random)
+     */
+    public LootService(Library lib, Power power, Host host, Supplier<Settings> settings, Consumer<String> log, DoubleSupplier random) {
+        this.lib = lib;
+        this.power = power;
+        this.host = host;
+        this.settings = settings == null ? () -> Settings.DEFAULTS : settings;
+        this.log = log == null ? m -> {} : log;
+        this.random = random == null ? () -> ThreadLocalRandom.current().nextDouble() : random;
+    }
+
+    @Override
+    public String apiVersion() {
+        return API_VERSION;
+    }
+
+    Settings settings() {
+        Settings s = settings.get();
+        return s == null ? Settings.DEFAULTS : s;
+    }
+
+    /**
+     * Whether drops compute their fingerprint ({@link Outcome#fingerprint} is null when not). Default: always. The odds
+     * always carry it.
+     */
+    public void fingerprints(BooleanSupplier wanted) {
+        this.fingerprints = wanted == null ? () -> true : wanted;
+    }
+
+    boolean fingerprintsWanted() {
+        return fingerprints.getAsBoolean();
+    }
+
+    /** Who hears of {@link #roll}'s drops, or null. */
+    public void onRolled(Rolled listener) {
+        this.rolled = listener;
+    }
+
+    // ---- rules --------------------------------------------------------------------------------------------------
+
+    @Override
+    public Registered registerRule(String owner, String name, String ruleJson) {
+        Object doc;
+        try {
+            doc = Jv.parse(ruleJson == null ? "" : ruleJson);
+        } catch (Jv.ParseException e) {
+            return Registered.refused("invalid: not JSON (" + e.getMessage() + ")");
+        }
+        return registerParsed(owner, name, doc);
+    }
+
+    private Registered registerParsed(String owner, String name, Object doc) {
+        if (owner == null || owner.isBlank()) return Registered.refused("invalid: a rule needs its owner");
+        if (name == null || !name.matches(NAME)) return Registered.refused("invalid: a rule's name is lower case: letters, digits and _ . / -");
+        Rule rule;
+        try {
+            rule = Rule.read(owner, name, doc, lib, log);
+        } catch (Rule.Invalid e) {
+            return Registered.refused(e.getMessage());
+        }
+        synchronized (this) {
+            String key = rule.key;
+            if (!rules.containsKey(key)) {
+                if (rules.size() >= MAX_TOTAL) return Registered.refused("too_many: there are already " + MAX_TOTAL + " loot rules");
+                String mod = modOf(owner);
+                if (perMod.getOrDefault(mod, 0) >= MAX_PER_MOD) return Registered.refused("too_many: " + mod + " already has " + MAX_PER_MOD + " loot rules");
+                perMod.merge(mod, 1, Integer::sum);
+            }
+            rules.put(key, rule);
+            snapshot = null;
+        }
+        return Registered.accepted();
+    }
+
+    @Override
+    public Registered registerList(String owner, String listId, String dropListJson) {
+        if (owner == null || owner.isBlank()) return Registered.refused("invalid: a list needs its owner");
+        if (listId == null || !listId.matches(DropList.ID)) return Registered.refused("invalid: a list's id is <namespace>:<name>");
+        DropList.Node node;
+        try {
+            node = DropList.read(Jv.parse(dropListJson == null ? "" : dropListJson));
+        } catch (Jv.ParseException e) {
+            return Registered.refused("invalid: not JSON (" + e.getMessage() + ")");
+        } catch (DropList.Invalid e) {
+            return Registered.refused("invalid: " + e);
+        }
+        String ns = listId.substring(0, listId.indexOf(':'));
+        String mod = modOf(owner);
+        synchronized (this) {
+            if (ns.equals("core") || ns.equals(SERVER) || Library.GAMES.contains(ns) || gameNamespaces().contains(ns)) {
+                return Registered.refused("reserved: the namespace " + ns + " is the game's or the library's");
+            }
+            String holder = namespaces.get(ns);
+            if (holder != null && !holder.equals(mod)) return Registered.refused("namespace_taken: " + ns + " belongs to " + holder);
+            if (!modLists.containsKey(listId)) {
+                long mine = modLists.values().stream().filter(l -> modOf(l.owner()).equals(mod)).count();
+                if (mine >= MAX_PER_MOD) return Registered.refused("too_many: " + mod + " already has " + MAX_PER_MOD + " drop lists");
+            }
+            namespaces.put(ns, mod);
+            modLists.put(listId, new ListEntry(owner, node));
+            snapshot = null;
+        }
+        return Registered.accepted();
+    }
+
+    private Set<String> gameNamespaces() {
+        Set<String> out = new java.util.HashSet<>();
+        for (String id : gameLists.keySet()) out.add(id.substring(0, id.indexOf(':')));
+        return out;
+    }
+
+    @Override
+    public synchronized int removeAll(String owner) {
+        if (owner == null || owner.isBlank()) return 0;
+        int before = rules.size() + modLists.size();
+        rules.values().removeIf(r -> {
+            boolean gone = r.owner.equals(owner) || r.owner.startsWith(owner + "/");
+            if (gone) perMod.merge(modOf(r.owner), -1, Integer::sum);
+            return gone;
+        });
+        modLists.values().removeIf(l -> l.owner().equals(owner) || l.owner().startsWith(owner + "/"));
+        int gone = before - rules.size() - modLists.size();
+        if (gone > 0) snapshot = null;
+        return gone;
+    }
+
+    /**
+     * The game's own drop lists, in the neutral shape (the adapter reads them at start and on reload). Replaces the
+     * previous set. Returns the lists that weren't in the shape, by id, with why; those are left out.
+     */
+    public Map<String, String> replaceGameLists(Map<String, String> listsJson) {
+        Map<String, DropList.Node> nodes = new LinkedHashMap<>();
+        Map<String, String> problems = new TreeMap<>();
+        listsJson.forEach((id, json) -> {
+            try {
+                if (id == null || !id.matches(DropList.ID)) throw new DropList.Invalid("", "a list's id is <namespace>:<name>");
+                nodes.put(id, DropList.read(Jv.parse(json)));
+            } catch (Jv.ParseException e) {
+                problems.put(id, "not JSON (" + e.getMessage() + ")");
+            } catch (DropList.Invalid e) {
+                problems.put(id, e.toString());
+            }
+        });
+        synchronized (this) {
+            gameLists = Map.copyOf(nodes);
+            snapshot = null;
+        }
+        return problems;
+    }
+
+    /**
+     * Reads the server's rule files (the {@code loot} folder; format {@code hledjolf.loot.rules} 1.0), replacing every
+     * rule they gave before. Rules are owned by {@code server} and named as in their file; a name given by an earlier
+     * file (in name order) is kept. Returns the problems, one line each, naming the file and the rule.
+     */
+    @SuppressWarnings("unchecked")
+    public List<String> replaceServerFiles(Map<String, String> filesByName) {
+        removeAll(SERVER);
+        List<String> problems = new ArrayList<>();
+        Set<String> seen = new java.util.HashSet<>();
+        for (Map.Entry<String, String> f : new TreeMap<>(filesByName).entrySet()) {
+            String file = f.getKey();
+            Object doc;
+            try {
+                doc = Jv.parse(f.getValue());
+            } catch (Jv.ParseException e) {
+                problems.add(file + ": not JSON (" + e.getMessage() + ")");
+                continue;
+            }
+            if (!(doc instanceof Map<?, ?> raw)) {
+                problems.add(file + ": not a rules file (an object with format, format_version and rules)");
+                continue;
+            }
+            Map<String, Object> m = (Map<String, Object>) raw;
+            String why = null;
+            for (String k : m.keySet()) if (!Set.of("format", "format_version", "rules").contains(k)) why = "/" + k + " isn't a field of a rules file";
+            if (!FORMAT.equals(m.get("format"))) why = "/format should be " + FORMAT;
+            else if (!FORMAT_VERSION.equals(m.get("format_version"))) why = "/format_version should be " + FORMAT_VERSION;
+            else if (!(m.get("rules") instanceof Map<?, ?>)) why = "/rules should be an object: rule name to rule";
+            if (why != null) {
+                problems.add(file + ": " + why);
+                continue;
+            }
+            ((Map<String, Object>) m.get("rules")).forEach((name, rule) -> {
+                if (!seen.add(name)) {
+                    problems.add(file + ": " + name + ": an earlier file already names a rule " + name + "; this one is left out");
+                    return;
+                }
+                Registered r = registerParsed(SERVER, name, rule);
+                if (!r.ok()) problems.add(file + ": " + name + ": " + r.reason());
+            });
+        }
+        return problems;
+    }
+
+    /** Every rule, as {@code owner/name}, sorted. */
+    public synchronized List<String> ruleNames() {
+        List<String> out = new ArrayList<>(rules.keySet());
+        out.sort(null);
+        return out;
+    }
+
+    /** What a drop reads: built again after a change, once, by the first drop that needs it. */
+    Snapshot snapshot() {
+        Snapshot s = snapshot;
+        if (s != null) return s;
+        synchronized (this) {
+            if (snapshot == null) snapshot = build();
+            return snapshot;
+        }
+    }
+
+    private Snapshot build() {
+        List<Rule> all = new ArrayList<>(rules.values());
+        all.sort(Rule.ORDER);
+        List<Rule> listSwaps = new ArrayList<>(), adds = new ArrayList<>(), itemSwaps = new ArrayList<>(), gates = new ArrayList<>(),
+            quantity = new ArrayList<>(), extra = new ArrayList<>();
+        for (Rule r : all) {
+            switch (r.kind) {
+                case GATE -> gates.add(r);
+                case ADD -> adds.add(r);
+                case SWAP -> (r.isListSwap() ? listSwaps : itemSwaps).add(r);
+                case SCALE -> (r.axis == Rule.Axis.QUANTITY ? quantity : extra).add(r);
+            }
+        }
+        Map<String, DropList.Node> lists = new HashMap<>(gameLists);
+        modLists.forEach((id, e) -> lists.put(id, e.node()));
+        return new Snapshot(List.copyOf(listSwaps), List.copyOf(adds), List.copyOf(itemSwaps), List.copyOf(gates), List.copyOf(quantity),
+            List.copyOf(extra), Map.copyOf(lists));
+    }
+
+    static String modOf(String owner) {
+        int slash = owner.indexOf('/');
+        return (slash < 0 ? owner : owner.substring(0, slash)).toLowerCase(Locale.ROOT);
+    }
+
+    // ---- drops --------------------------------------------------------------------------------------------------
+
+    /** Applies every rule to a drop, with the game's random numbers. */
+    public Outcome apply(Drop drop) {
+        return apply(drop, random);
+    }
+
+    /** Applies every rule to a drop, taking random numbers from {@code random} in the documented order. */
+    public Outcome apply(Drop drop, DoubleSupplier random) {
+        return new Applier(this, snapshot(), drop, settings(), random).run();
+    }
+
+    /**
+     * The adapter's cheap pre-check: whether any rule's {@code sources} take in a drop from this source, whatever its
+     * {@code when}. With none, the adapter leaves the game's drop alone.
+     */
+    public boolean mayApply(Source source) {
+        if (source == null) return false;
+        // Another mod's bonus on the drop kinds may raise any drop, with no loot rule about it.
+        if (bonusesGiven()) return true;
+        Snapshot s = snapshot();
+        if (s.listSwaps().isEmpty() && s.adds().isEmpty() && s.itemSwaps().isEmpty() && s.gates().isEmpty() && s.quantity().isEmpty()
+            && s.extraRolls().isEmpty()) return false;
+        return new Applier(this, s, new Drop(source, null, null, source.world(), source.pos(), List.of()), settings(), () -> 0).anySource();
+    }
+
+    /** Whether a drop list is known: the game's, read in by the adapter, or one a mod registered. */
+    public boolean hasList(String listId) {
+        return listId != null && snapshot().lists().containsKey(listId);
+    }
+
+    /** Whether there are any rules at all, or any outside bonus on the drop kinds. */
+    public boolean hasRules() {
+        synchronized (this) {
+            if (!rules.isEmpty()) return true;
+        }
+        return bonusesGiven();
+    }
+
+    /** The two kinds the scale reads ({@code bonus.md}, "How the loot rules use it"). */
+    public static final String QUANTITY = hledjolf.bonus.BonusService.LOOT_QUANTITY;
+    public static final String EXTRA_ROLL = hledjolf.bonus.BonusService.LOOT_EXTRA_ROLL;
+
+    /**
+     * Runs the scale on the shared bonus engine: registers its two kinds there (owned by {@code owner}, CommandDeck),
+     * and from then on adds every outside contribution to them to loot's own scale rules. The kinds' caps are the loot
+     * settings, which the engine's caps should give for these two ids.
+     */
+    public void useBonuses(hledjolf.bonus.BonusService engine, String owner) {
+        engine.registerLootKinds(owner);
+        this.bonuses = engine;
+    }
+
+    /**
+     * Loot's own scale rules that apply to a question about one of the two drop kinds, as {@code owner/name} to value,
+     * for an operator's breakdown ({@code /deck bonus}). The drop is made from the question's facts ({@code source_kind},
+     * {@code source}, {@code list}, {@code route}, {@code source_tags}; and {@code item} for quantity), so a rule that
+     * asks about the block's state or place is judged as for a block with no state at that place. Empty without
+     * {@code source_kind}.
+     */
+    public Map<String, Double> scaleRulesFor(String kind, String actor, Map<String, List<String>> facts, String world, BlockPos pos) {
+        boolean quantity = QUANTITY.equals(kind);
+        if (!quantity && !EXTRA_ROLL.equals(kind)) return Map.of();
+        String sk = first(facts, "source_kind"), id = first(facts, "source"), list = first(facts, "list"), route = first(facts, "route");
+        if (sk == null) return Map.of();
+        Source src;
+        switch (sk) {
+            case "block": src = Source.block(id, route, list); break;
+            case "mob": src = Source.mob(id, list).withTags(new java.util.LinkedHashSet<>(facts.getOrDefault("source_tags", List.of()))); break;
+            case "container": src = Source.container(id, list); break;
+            case "list": src = Source.list(list != null ? list : id); break;
+            default: return Map.of();
+        }
+        if (world != null && pos != null) src = src.at(world, pos);
+        Applier a = new Applier(this, snapshot(), new Drop(src, actor, null, world, pos, List.of()), settings(), () -> 0);
+        Map<String, Double> out = new LinkedHashMap<>();
+        for (Rule r : a.scaleRules(quantity, quantity ? first(facts, "item") : null)) out.put(r.key, r.value);
+        return out;
+    }
+
+    private static String first(Map<String, List<String>> facts, String key) {
+        List<String> v = facts.get(key);
+        return v == null || v.isEmpty() ? null : v.get(0);
+    }
+
+    /** Whether any rule or provider outside the loot rules adds to the drop kinds. */
+    boolean bonusesGiven() {
+        hledjolf.bonus.BonusService b = bonuses;
+        return b != null && (b.hasContributions(QUANTITY) || b.hasContributions(EXTRA_ROLL));
+    }
+
+    /**
+     * A list swap the adapter makes before the game rolls (a container's list, swapped before it fills).
+     *
+     * @param rule the winning rule, as {@code owner/name}
+     * @param list the list it swaps in
+     */
+    public record ListSwap(String rule, String list) {}
+
+    /** The list swap that wins for a drop (step 1 alone), or null for none. Overruled ones are logged once each. */
+    public ListSwap listSwap(Drop drop) {
+        Rule r = new Applier(this, snapshot(), drop, settings(), () -> 0).decideListSwap();
+        return r == null ? null : new ListSwap(r.key, r.list);
+    }
+
+    /**
+     * Steps 3 to 7 on what the game rolled after the adapter made the list swap {@code swap} (or none) itself:
+     * {@code drop.rolled()} is the game's roll of the swapped-in list, and its stacks count as the swap's.
+     */
+    public Outcome applyAfterListSwap(Drop drop, ListSwap swap) {
+        Snapshot s = snapshot();
+        Rule rule = null;
+        if (swap != null) {
+            for (Rule r : s.listSwaps()) if (r.key.equals(swap.rule())) rule = r;
+        }
+        return new Applier(this, s, drop, settings(), random, true, rule).run();
+    }
+
+    @Override
+    public Odds odds(Source source, String actor) {
+        if (source == null) return new Odds(List.of(), null, false, "");
+        Drop drop = new Drop(source, actor, null, source.world(), source.pos(), null);
+        return new Applier(this, snapshot(), drop, settings(), () -> 0).odds();
+    }
+
+    @Override
+    public List<ItemCount> roll(String owner, String listId, String actor, String world, BlockPos pos) {
+        if (owner == null || owner.isBlank() || listId == null) return List.of();
+        Drop drop = new Drop(Source.list(listId).at(world, pos), actor, null, world, pos, null);
+        Outcome out = apply(drop);
+        Rolled r = rolled;
+        if (r != null) {
+            try {
+                r.rolled(owner, drop, out);
+            } catch (RuntimeException e) {
+                logOnce("loot: telling of a roll failed: " + e);
+            }
+        }
+        return out.stacks();
+    }
+
+    /** Logs a message the first time it's seen. */
+    void logOnce(String message) {
+        if (logged.add(message)) log.accept(message);
+    }
+
+    Function<String, DropList.Node> lists(Snapshot s) {
+        return s.lists()::get;
+    }
+}

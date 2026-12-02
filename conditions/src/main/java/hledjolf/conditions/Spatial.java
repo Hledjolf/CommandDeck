@@ -107,7 +107,11 @@ final class Spatial {
      */
     Evaluation matches(Object sel, String world, BlockPos p, GameFacts.Block block, Context ctx, String at) {
         GameFacts.Block b = block != null ? block : facts.blockAt(world, p.x(), p.y(), p.z());
-        if (b == null) return Evaluation.unknown(at + ": the block at " + p.x() + " " + p.y() + " " + p.z() + " isn't loaded");
+        if (b == null) {
+            String where = at + ": the block at " + p.x() + " " + p.y() + " " + p.z();
+            if (Boolean.FALSE.equals(facts.onWorldThread(world))) return Evaluation.unknown(where + " can't be read: not on the world thread");
+            return Evaluation.unknown(where + " isn't loaded");
+        }
         return match(sel, world, p, b, ctx, at, 0);
     }
 

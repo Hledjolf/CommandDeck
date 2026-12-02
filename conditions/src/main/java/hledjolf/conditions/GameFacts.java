@@ -120,6 +120,12 @@ public interface GameFacts {
         }
     }
 
+    /**
+     * Whether the caller is on the named world's own thread, where blocks can be read; null when the game can't tell
+     * (or reads blocks from any thread). Lets a block that can't be read say why (since 1.4.1).
+     */
+    default Boolean onWorldThread(String world) { return null; }
+
     /** The block at a position, or null when its section isn't loaded (never loading it). Nothing there is the game's empty id. */
     default Block blockAt(String world, int x, int y, int z) { return null; }
 

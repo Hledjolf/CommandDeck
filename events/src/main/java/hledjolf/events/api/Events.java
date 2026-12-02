@@ -21,8 +21,9 @@ public interface Events {
 
     /**
      * Queues an event for delivery at the end of the tick. The emitting mod is the caller, as the game reports it;
-     * {@code world} null for a server-wide event; {@code owner} the scoped owner it's emitted for, or null. On the
-     * game's thread only ({@code wrong_thread} from a worker).
+     * {@code world} null for a server-wide event; {@code owner} the scoped owner it's emitted for, or null. From any
+     * thread (since 1.4.1): the event is delivered on the world's thread, in order. A computation on a worker should
+     * still hand its result to its job, and the job emits, so the event follows the job's own order.
      */
     Emitted emit(String type, String payloadJson, String world, String owner);
 

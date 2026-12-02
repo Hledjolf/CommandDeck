@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.1 (2026-12-01)
+
+Tested on Hytale server 0.7.7.
+
+- **Loot rules:** server owners can change what drops with rule files in `loot/`: let an item drop only while a condition holds, scale it, add to it, or swap an item or a whole drop list. Rules apply to blocks broken (mining, harvesting, tool use), mobs killed and chests generated. Drops from collapsing trees and farming harvests stay as the game makes them.
+- **Bonuses:** server owners can give players bonuses with rule files in `bonus/`. `/deck bonus <player> <kind>` (operators) shows a player's bonus right now, with every contribution, whether it counted, the sum and the value. `/deck bonus kinds` lists the kinds.
+- **New settings:**
+  - `LootQuantityCap` (1.0) and `LootExtraRollCap` (1.0): how far drop bonuses can go;
+  - `LootPowerOptIn` (off) and `LootApprovedItems`: what happens to an added item that is stronger than the area allows, or that the power scale can't rate;
+  - `BonusCaps`: the most each kind of bonus can reach;
+  - `DeedsVanilla` (on): tell other mods about kills by players.
+- **For mod authors:**
+  - **Loot rules** (`hledjolf.loot.api` 1.0, `Loot.lookup()`): gate, scale, add and swap rules on any drop, your own drop lists, `roll` to roll one with every rule applied, `odds` for a player's exact odds with a fingerprint of the rules behind them, and the `core.loot_dropped` event for every final drop.
+  - **Bonuses** (`hledjolf.bonus.api` 1.0, `Bonuses.lookup()`): register a kind of bonus your mod reads, or add to any kind with a rule or a provider. Groups keep the same bonus from stacking; one curve and a cap keep the total in bounds.
+  - Kills by players are `core.deed` events of kind `hytale:kill`.
+  - An event can now be emitted from any thread. It's still delivered on its world's thread, in order.
+  - A block asked about off the world thread now says so, instead of reading as unloaded.
+
 ## 1.4.0 (2026-11-29)
 
 Tested on Hytale server 0.7.7.

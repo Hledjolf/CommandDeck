@@ -66,6 +66,9 @@ public final class CommandDeckPlugin extends JavaPlugin {
     private HytaleEvents events;
     private hledjolf.conditions.Watches watches;
     private hledjolf.power.PowerService power;
+    /** Since 1.4.1: the loot rules and their hooks. */
+    private HytaleLoot loot;
+    private hledjolf.bonus.BonusService bonuses;
     private LockedDeck deck;
     private volatile CommandCatalog catalog;
     private volatile HytaleCommands commands;
@@ -148,6 +151,34 @@ public final class CommandDeckPlugin extends JavaPlugin {
         }
         getLogger().atInfo().log("[CommandDeck] power ratings: scale %s, %d vanilla items (stats from Hytale %s)",
             powerTable.scaleVersion(), powerTable.items().size(), powerTable.itemsFrom());
+        // The bonuses (1.4.1, bonus.md): up from setup, so other mods register kinds, rules and providers in theirs. A
+        // question has 1 ms; a provider a condition evaluator's budget.
+        HytaleFacts bonusFacts = new HytaleFacts();
+        HytaleEvents bonusEvents = events;
+        hledjolf.bonus.BonusService.Host bonusHost = new hledjolf.bonus.BonusService.Host() {
+            @Override
+            public Boolean onWorldThread(String world) {
+                return bonusFacts.onWorldThread(world);
+            }
+
+            @Override
+            public String caller() {
+                return bonusEvents == null ? null : bonusEvents.callerMod();
+            }
+        };
+        bonuses = new hledjolf.bonus.BonusService(conditionLibrary, bonusHost, this::bonusCaps, m -> getLogger().atInfo().log("[Bonus] %s", m), null,
+            1000, settings.conditionBudgetMs() * 1000L);
+        if (!hledjolf.bonus.api.Installed.install(bonuses)) {
+            getLogger().atWarning().log("[CommandDeck] Other bonuses are already installed");
+        }
+        // The loot rules (1.4.1): up from setup, so other mods register in theirs; the game's lists are read at boot.
+        loot = new HytaleLoot(conditionLibrary, power, () -> settings.loot(), () -> settings.deedsVanilla(), events, getLogger());
+        if (!hledjolf.loot.api.Installed.install(loot.service)) {
+            getLogger().atWarning().log("[CommandDeck] Other loot rules are already installed");
+        }
+        // The scale runs on the bonuses: their kinds core:loot_quantity and core:loot_extra_roll.
+        loot.service.useBonuses(bonuses, HytaleEvents.SELF);
+        loot.register(this);
         game.useConditions(conditions);
         macros.useConditions(() -> conditions);
         deck = new LockedDeck(new DeckService(game, macros, () -> catalog, runLog, System::currentTimeMillis));
@@ -198,6 +229,9 @@ public final class CommandDeckPlugin extends JavaPlugin {
         } catch (RuntimeException e) {
             getLogger().atWarning().withCause(e).log("[CommandDeck] Couldn't read the game's block groups for block_tag");
         }
+        // The vanilla deeds' kind (loot.md, "Vanilla deeds").
+        conditionLibrary.registerEntries("deed_kind", List.of(new hledjolf.conditions.api.RegistryEntry(HytaleLoot.KILL, List.of("core:kill"))),
+            HytaleConditions.OWNER);
         String loaded = load();
         ratePower();
         long stepNanos = 1_000_000_000L / TickingThread.TPS;
@@ -301,6 +335,8 @@ public final class CommandDeckPlugin extends JavaPlugin {
     private String load() {
         int registryEntries = conditions.port().readRegistryFiles(getDataDirectory().resolve("registries"), hostLog::warn);
         int selectorFiles = readSelectors(getDataDirectory().resolve("selectors"));
+        String lootLoaded = loot.load(getDataDirectory().resolve("loot")) + ", "
+            + loot.loadBonuses(bonuses, getDataDirectory().resolve("bonus"));
         if (events != null) events.bus.resume(null);
         Sidecars sidecars = HytaleSidecars.load(getDataDirectory(), hostLog);
         HytaleCommands found = new HytaleCommands();
@@ -318,7 +354,7 @@ public final class CommandDeckPlugin extends JavaPlugin {
         for (Problem w : calls) getLogger().atWarning().log("[CommandDeck] %s: %s", w.code(), w.message());
         return cat.commands().size() + " commands (" + described + " described by sidecars), " + sidecars.effective().size()
             + " sidecars, " + cat.presets().size() + " presets, " + n + " saved macros, " + registryEntries + " registry entries from files, "
-            + selectorFiles + " named selectors from files, "
+            + selectorFiles + " named selectors from files, " + lootLoaded + ", "
             + (cat.warnings().size() + calls.size()) + " warnings.";
     }
 
@@ -354,6 +390,29 @@ public final class CommandDeckPlugin extends JavaPlugin {
             hostLog.warn("selectors/ can't be listed: " + e.getMessage());
         }
         return n;
+    }
+
+    /** The last drops the loot rules changed, oldest first (for the scenarios). */
+    public List<String> lootRecent() {
+        return loot == null ? List.of() : loot.recent();
+    }
+
+    /** The bonus engine (1.4.1). */
+    hledjolf.bonus.BonusService bonuses() {
+        return bonuses;
+    }
+
+    /** The loot rules' core (1.4.1). */
+    hledjolf.loot.LootService lootService() {
+        return loot == null ? null : loot.service;
+    }
+
+    /** The caps in force by kind: the operator's BonusCaps, and the loot settings for the two drop kinds. */
+    private java.util.Map<String, Double> bonusCaps() {
+        java.util.Map<String, Double> out = new java.util.HashMap<>(settings.bonusCaps());
+        out.put(hledjolf.loot.LootService.QUANTITY, settings.loot().quantityCap());
+        out.put(hledjolf.loot.LootService.EXTRA_ROLL, settings.loot().extraRollCap());
+        return out;
     }
 
     /** The event bus and the watches, for {@code /deck events}; null before setup. */

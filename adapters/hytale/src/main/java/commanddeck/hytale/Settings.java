@@ -25,6 +25,30 @@ final class Settings {
     private hledjolf.conditions.Watches.Limits watchLimits = hledjolf.conditions.Watches.Limits.DEFAULTS;
     private int eventQueueMax = 4096;
     private long eventBudgetMicros = 2000;
+    private hledjolf.loot.LootService.Settings loot = hledjolf.loot.LootService.Settings.DEFAULTS;
+    private boolean deedsVanilla = true;
+    private Map<String, Double> bonusCaps = Map.of();
+
+    /**
+     * Since 1.4.1: loot_quantity_cap, loot_extra_roll_cap, loot_power_opt_in and loot_approved_items (LootQuantityCap and
+     * so on here).
+     */
+    hledjolf.loot.LootService.Settings loot() {
+        return loot;
+    }
+
+    /**
+     * Since 1.4.1: bonus_caps, the operator's cap per bonus kind (bonus.md, "Operators"). The two loot kinds' caps are
+     * LootQuantityCap and LootExtraRollCap, not this.
+     */
+    Map<String, Double> bonusCaps() {
+        return bonusCaps;
+    }
+
+    /** Since 1.4.1: deeds_vanilla, the hytale:kill deeds. */
+    boolean deedsVanilla() {
+        return deedsVanilla;
+    }
 
     /** Since 1.4: near_check_ticks, near_max_watches, near_max_watches_per_mod, block_index_kb, block_index_rebuild_ticks. */
     hledjolf.conditions.Watches.Limits watchLimits() {
@@ -114,6 +138,12 @@ final class Settings {
             integer(m, "BlockIndexKb", n.indexKb(), 64, 1_048_576, warnings), integer(m, "BlockIndexRebuildTicks", n.rebuildTicks(), 1, 600, warnings));
         eventQueueMax = integer(m, "EventQueueMax", 4096, 16, 1_000_000, warnings);
         eventBudgetMicros = micros(m, "EventBudgetMs", 2000, 200, 33_000, warnings);
+        hledjolf.loot.LootService.Settings l = hledjolf.loot.LootService.Settings.DEFAULTS;
+        loot = new hledjolf.loot.LootService.Settings(number(m, "LootQuantityCap", l.quantityCap(), 0, 10, warnings),
+            number(m, "LootExtraRollCap", l.extraRollCap(), 0, 10, warnings), bool(m, "LootPowerOptIn", l.powerOptIn(), warnings),
+            ids(m, "LootApprovedItems", warnings));
+        deedsVanilla = bool(m, "DeedsVanilla", true, warnings);
+        bonusCaps = caps(m, "BonusCaps", warnings);
         return warnings.length() == 0 ? null : warnings.toString().trim();
     }
 
@@ -146,7 +176,87 @@ final class Settings {
         m.put("BlockIndexRebuildTicks", (long) watchLimits.rebuildTicks());
         m.put("EventQueueMax", (long) eventQueueMax);
         m.put("EventBudgetMs", eventBudgetMicros / 1000.0);
+        m.put("LootQuantityCap", loot.quantityCap());
+        m.put("LootExtraRollCap", loot.extraRollCap());
+        m.put("LootPowerOptIn", loot.powerOptIn());
+        m.put("LootApprovedItems", String.join(", ", new java.util.TreeSet<>(loot.approvedItems())));
+        m.put("DeedsVanilla", deedsVanilla);
+        StringBuilder caps = new StringBuilder();
+        new java.util.TreeMap<>(bonusCaps).forEach((k, v) -> caps.append(caps.length() == 0 ? "" : ", ").append(k).append('=').append(v));
+        m.put("BonusCaps", caps.toString());
         return m;
+    }
+
+    /**
+     * Caps by bonus kind: text of {@code kind=cap} pairs separated by commas or spaces, or a JSON object. A cap is a
+     * number from 0 to 10; 0 turns the kind off. The loot kinds' caps come from their own settings, so they're left
+     * out here with a warning.
+     */
+    private static Map<String, Double> caps(Map<String, Object> m, String key, StringBuilder warnings) {
+        Object v = m.get(key);
+        Map<String, Double> out = new LinkedHashMap<>();
+        if (v == null) return out;
+        Map<String, Object> pairs = new LinkedHashMap<>();
+        if (v instanceof String s) {
+            for (String x : s.split("[,\\s]+")) {
+                if (x.isBlank()) continue;
+                int eq = x.indexOf('=');
+                if (eq <= 0) {
+                    warnings.append(key).append(": ").append(x).append(" isn't kind=cap; left out. ");
+                    continue;
+                }
+                String num = x.substring(eq + 1).trim();
+                try {
+                    pairs.put(x.substring(0, eq).trim(), Double.parseDouble(num));
+                } catch (NumberFormatException e) {
+                    pairs.put(x.substring(0, eq).trim(), num);
+                }
+            }
+        } else if (v instanceof Map<?, ?> obj) {
+            obj.forEach((k, c) -> pairs.put(String.valueOf(k), c));
+        } else {
+            warnings.append(key).append(" should be kind=cap pairs separated by commas; using none. ");
+            return out;
+        }
+        pairs.forEach((kind, c) -> {
+            if (!kind.matches("^[a-z][a-z0-9_]*:[a-z0-9_./-]+$")) {
+                warnings.append(key).append(": ").append(kind).append(" isn't a kind id; left out. ");
+            } else if (kind.equals("core:loot_quantity") || kind.equals("core:loot_extra_roll")) {
+                warnings.append(key).append(": ").append(kind).append("'s cap is LootQuantityCap or LootExtraRollCap; left out here. ");
+            } else if (c instanceof Number n && Double.isFinite(n.doubleValue()) && n.doubleValue() >= 0 && n.doubleValue() <= 10) {
+                out.put(kind, n.doubleValue());
+            } else {
+                warnings.append(key).append(": ").append(kind).append("'s cap should be a number from 0 to 10; left out. ");
+            }
+        });
+        return out;
+    }
+
+    /**
+     * Item ids: text, separated by commas or spaces, or a JSON list of text. A vanilla item may be written with or
+     * without {@code hytale:}.
+     */
+    private static java.util.Set<String> ids(Map<String, Object> m, String key, StringBuilder warnings) {
+        Object v = m.get(key);
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (v == null) return out;
+        java.util.List<Object> parts = new java.util.ArrayList<>();
+        if (v instanceof String s) {
+            for (String x : s.split("[,\\s]+")) if (!x.isBlank()) parts.add(x.trim());
+        } else if (v instanceof java.util.List<?> l) {
+            parts.addAll(l);
+        } else {
+            warnings.append(key).append(" should be item ids separated by commas; using none. ");
+            return out;
+        }
+        for (Object x : parts) {
+            if (!(x instanceof String id) || id.isBlank()) {
+                warnings.append(key).append(" should hold only item ids; ").append(x).append(" is left out. ");
+                continue;
+            }
+            out.add(id.trim());
+        }
+        return out;
     }
 
     private static boolean bool(Map<String, Object> m, String key, boolean def, StringBuilder warnings) {
@@ -154,6 +264,15 @@ final class Settings {
         if (v == null) return def;
         if (v instanceof Boolean b) return b;
         warnings.append(key).append(" should be true or false; using ").append(def).append(". ");
+        return def;
+    }
+
+    /** A number, whole or not, from min to max. */
+    private static double number(Map<String, Object> m, String key, double def, double min, double max, StringBuilder warnings) {
+        Object v = m.get(key);
+        if (v == null) return def;
+        if (v instanceof Number n && Double.isFinite(n.doubleValue()) && n.doubleValue() >= min && n.doubleValue() <= max) return n.doubleValue();
+        warnings.append(key).append(" should be a number from ").append(min).append(" to ").append(max).append("; using ").append(def).append(". ");
         return def;
     }
 

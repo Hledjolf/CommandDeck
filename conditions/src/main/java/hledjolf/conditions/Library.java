@@ -54,6 +54,13 @@ public final class Library implements Conditions {
     private static final BigDecimal MAX_FRACTION = new BigDecimal("100000000000");
     private static final BigDecimal MAX_WHOLE = new BigDecimal("9007199254740992");
 
+    /**
+     * The {@code item_tag} seed for drops that must never be multiplied (since 1.3, for the loot rules): a loot rule
+     * never scales an item in it, nor repeats it in an extra roll. No game state maps onto it; mods put their items
+     * there with {@code registerEntries} (QuestGenerator's quest items, StrangeDrops' hoards).
+     */
+    public static final String UNIQUE_DROP = "core:unique_drop";
+
     /** Where an entry came from when the server owner's files supplied it, so a reload replaces only those. */
     public static final String SERVER_FILES = " server files";
 
@@ -269,6 +276,44 @@ public final class Library implements Conditions {
         }
         Context ctx = context == null ? new Context(null, null, null, null, 0) : context;
         return spatial.matches(sel, world, pos, null, ctx, "");
+    }
+
+    /** A selector's problems (its schema, then the core's rules), for other libraries hosted beside this one (loot rules). */
+    public List<Problem> validateSelector(Object parsedSelector, String at) {
+        return selectorProblems(parsedSelector, at);
+    }
+
+    /**
+     * Whether a block the caller already knows (one just broken, say, which is no longer in the world) matches a
+     * parsed selector, judged as if it stood at {@code pos}. With no position, a selector that asks about the place
+     * ({@code region}, {@code where}) is UNKNOWN.
+     */
+    public Evaluation matchesKnownBlock(Object parsedSelector, String world, BlockPos pos, GameFacts.Block block, Context context) {
+        if (block == null) return Evaluation.unknown(": no block");
+        Context ctx = context == null ? new Context(null, null, null, null, 0) : context;
+        if (pos == null || world == null) {
+            if (asksAboutPlace(parsedSelector, 0)) return Evaluation.unknown(": the selector asks about the block's place, and there's none");
+            return spatial.matches(parsedSelector, "", new BlockPos(0, 0, 0), block, ctx, "");
+        }
+        return spatial.matches(parsedSelector, world, pos, block, ctx, "");
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean asksAboutPlace(Object sel, int depth) {
+        if (depth > 16) return true;
+        if (sel instanceof String name) {
+            Selectors.Named n = selectors.get(name);
+            return n != null && asksAboutPlace(n.selector(), depth + 1);
+        }
+        if (sel instanceof List<?> l) {
+            for (Object o : l) if (asksAboutPlace(o, depth)) return true;
+            return false;
+        }
+        if (sel instanceof Map<?, ?> m) {
+            if (m.containsKey("region") || m.containsKey("where")) return true;
+            return m.get("not") != null && asksAboutPlace(((Map<String, Object>) m).get("not"), depth);
+        }
+        return false;
     }
 
     @Override

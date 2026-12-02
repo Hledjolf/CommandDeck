@@ -6,7 +6,8 @@
     { "id": "access", "label": "Access", "description": "Who may use CommandDeck. The game still checks every command as the player who runs it." },
     { "id": "limits", "label": "Macro limits", "description": "Every run, from the window, /deck or another mod, keeps to these." },
     { "id": "sending", "label": "Sending commands" },
-    { "id": "work", "label": "Background work", "description": "Long jobs from other mods (maps, searches, caches) run a slice at a time on each world's tick, inside this budget, so the server keeps its tick rate." }
+    { "id": "work", "label": "Background work", "description": "Long jobs from other mods (maps, searches, caches) run a slice at a time on each world's tick, inside this budget, so the server keeps its tick rate." },
+    { "id": "loot", "label": "Loot rules", "description": "Other mods' rules that change what blocks, creatures and chests drop: bonuses, extra items, swaps. These settings bound what they can do." }
   ],
   "keys": {
     "Enabled": {
@@ -193,6 +194,60 @@
       "section": "work",
       "type": "bool",
       "default": false,
+      "restart": false
+    },
+    "LootQuantityCap": {
+      "label": "Most extra items from bonuses",
+      "description": "Bonuses to how many items drop add up, then level off toward this: 1 means at most twice as many. 0 turns such bonuses off.",
+      "section": "loot",
+      "type": "float",
+      "min": 0,
+      "max": 10,
+      "step": 0.1,
+      "default": 1.0,
+      "restart": false
+    },
+    "LootExtraRollCap": {
+      "label": "Most extra rolls from bonuses",
+      "description": "Bonuses that roll a drop again add up, then level off toward this many extra rolls on average. 0 turns them off.",
+      "section": "loot",
+      "type": "float",
+      "min": 0,
+      "max": 10,
+      "step": 0.1,
+      "default": 1.0,
+      "restart": false
+    },
+    "LootPowerOptIn": {
+      "label": "Allow items above the area's level",
+      "description": "Off: an item a rule adds that is stronger than the area's level allows is held back. On: it drops anyway, and so do items the power scale can't rate.",
+      "section": "loot",
+      "type": "bool",
+      "default": false,
+      "restart": false
+    },
+    "LootApprovedItems": {
+      "label": "Items always allowed in drops",
+      "description": "Item ids, separated by commas, that a rule may add to a drop whatever the power check says. For other mods' items the power scale can't rate yet, such as StrangeDrops' hoards.",
+      "section": "loot",
+      "type": "string",
+      "default": "",
+      "restart": false
+    },
+    "BonusCaps": {
+      "label": "Bonus caps",
+      "description": "The most a kind of bonus can reach, as kind=cap pairs separated by commas (customaffordances:search=0.5). A cap of 0 turns that bonus off. Drop bonuses use the two settings above.",
+      "section": "loot",
+      "type": "string",
+      "default": "",
+      "restart": false
+    },
+    "DeedsVanilla": {
+      "label": "Report kills to other mods",
+      "description": "Tells other mods (skills, factions, chronicles) when a player kills a creature or another player. Off: they don't hear of it from CommandDeck.",
+      "section": "loot",
+      "type": "bool",
+      "default": true,
       "restart": false
     }
   }

@@ -148,6 +148,13 @@ final class DeckCommand extends AbstractAsyncCommand {
                     events(presser, args, out);
                 }
                 return;
+            case "bonus":
+                if (!plugin.game().isOperator(presser)) {
+                    out.add("Only operators can see players' bonuses.");
+                } else {
+                    bonus(args, out);
+                }
+                return;
             case "alive":
                 if (args.size() != 2) {
                     out.add("Usage: /deck alive <player>");
@@ -193,6 +200,7 @@ final class DeckCommand extends AbstractAsyncCommand {
         out.add("/deck alive <player>: fails unless that player is online and alive, so a macro stops there");
         out.add("/deck work: other mods' long jobs. /deck work pause|resume|stop <id>, /deck work stop all <mod> (operators)");
         out.add("/deck events: event types, subscriptions and watches. /deck events watch <pattern>|off, /deck events resume <owner> (operators)");
+        out.add("/deck bonus <player> <kind> [key=value ...]: a player's bonus now, with every contribution; /deck bonus kinds (operators)");
     }
 
     /** Operators' {@code /deck events watch}, by presser id: one each. */
@@ -343,6 +351,111 @@ final class DeckCommand extends AbstractAsyncCommand {
 
     private static String ms(long micros) {
         return micros < 10_000 ? (micros / 10) / 100.0 + " ms" : micros / 1000 + " ms";
+    }
+
+    /**
+     * {@code /deck bonus <player> <kind> [key=value ...]}: the answer as it is now, every contribution, whether it
+     * counted, the sum, the curve and the value (bonus.md, "Operators"); {@code /deck bonus kinds}: every kind. A value
+     * may list several, separated by commas ({@code verb=browse,search}).
+     */
+    private void bonus(List<String> args, List<String> out) {
+        hledjolf.bonus.BonusService b = plugin.bonuses();
+        if (b == null) {
+            out.add("The bonuses aren't running.");
+            return;
+        }
+        if (args.size() == 2 && args.get(1).equalsIgnoreCase("kinds")) {
+            var kinds = b.kinds();
+            if (kinds.isEmpty()) out.add("No bonus kinds are registered.");
+            kinds.forEach((id, e) -> {
+                hledjolf.bonus.api.KindSpec k = e.getValue();
+                out.add(id + " (" + e.getKey() + "): cap " + num(b.capOf(id, k)) + ", " + k.curve() + ", floor " + num(k.floor())
+                    + (k.description().isEmpty() ? "" : ". " + k.description()));
+                if (!k.scopeKeys().isEmpty()) out.add("  facts: " + String.join(", ", k.scopeKeys().keySet()));
+            });
+            return;
+        }
+        if (args.size() < 3) {
+            out.add("Usage: /deck bonus <player> <kind> [key=value ...], or /deck bonus kinds");
+            return;
+        }
+        String kind = args.get(2);
+        Map<String, List<String>> facts = new java.util.LinkedHashMap<>();
+        for (String a : args.subList(3, args.size())) {
+            int eq = a.indexOf('=');
+            if (eq <= 0 || eq == a.length() - 1) {
+                out.add("Facts are key=value (or key=a,b): " + a + " isn't one.");
+                return;
+            }
+            facts.put(a.substring(0, eq), List.of(a.substring(eq + 1).split(",")));
+        }
+        PlayerRef p = HytaleFacts.player(args.get(1));
+        if (p == null) {
+            out.add(args.get(1) + " isn't online.");
+            return;
+        }
+        com.hypixel.hytale.server.core.universe.world.World w = HytaleFacts.worldOf(p);
+        if (w == null) {
+            out.add("Can't tell which world " + p.getUsername() + " is in.");
+            return;
+        }
+        String actor = p.getUuid().toString();
+        java.util.function.Supplier<List<String>> ask = () -> {
+            List<String> lines = new ArrayList<>();
+            double[] at = new HytaleFacts().position(actor);
+            hledjolf.conditions.api.BlockPos pos = at == null ? null
+                : new hledjolf.conditions.api.BlockPos((int) Math.floor(at[0]), (int) Math.floor(at[1]), (int) Math.floor(at[2]));
+            hledjolf.bonus.api.Answer ans = b.bonus(kind, actor, facts, w.getName(), pos);
+            hledjolf.bonus.api.KindSpec spec = b.kind(kind);
+            Map<String, Double> lootRules = plugin.lootService() == null ? Map.of() : plugin.lootService().scaleRulesFor(kind, actor, facts, w.getName(), pos);
+            if (spec == null) {
+                lines.add(kind + ": 0 (" + ans.reason() + "; nobody has registered it yet)");
+            } else if (lootRules.isEmpty()) {
+                lines.add(kind + " for " + p.getUsername() + ": " + signed(ans.value()) + " (sum " + signed(ans.sum()) + ", cap " + num(b.capOf(kind, spec))
+                    + ", " + spec.curve() + ")" + (ans.reason() == null ? "" : ", " + ans.reason()) + (ans.partial() ? ", partial: ran out of time" : ""));
+            } else {
+                double sum = Math.max(spec.floor(), ans.sum() + lootRules.values().stream().mapToDouble(Double::doubleValue).sum());
+                lines.add(kind + " for " + p.getUsername() + ": " + signed(hledjolf.bonus.BonusService.curve(sum, b.capOf(kind, spec), spec.curve()))
+                    + " (sum " + signed(sum) + " with loot's own scale rules, cap " + num(b.capOf(kind, spec)) + ", " + spec.curve() + ")"
+                    + (ans.partial() ? ", partial: ran out of time" : ""));
+            }
+            lootRules.forEach((key, v) -> lines.add("  " + key + ": " + signed(v) + ", loot scale rule, counted"));
+            for (hledjolf.bonus.api.Answer.Contribution c : ans.contributions()) {
+                lines.add("  " + c.owner() + "/" + c.name() + ": " + signed(c.value()) + ", " + (c.provider() ? "provider" : "rule")
+                    + (c.group() == null ? "" : ", group " + c.group()) + (c.counted() ? ", counted" : ", not counted (a larger one in its group)"));
+            }
+            if (ans.contributions().isEmpty() && lootRules.isEmpty()) lines.add("  Nothing adds to it for these facts.");
+            if (!ans.fingerprint().isEmpty()) lines.add("  fingerprint " + ans.fingerprint());
+            return lines;
+        };
+        if (w.isInThread()) {
+            out.addAll(ask.get());
+            return;
+        }
+        CompletableFuture<List<String>> got = new CompletableFuture<>();
+        w.execute(() -> {
+            try {
+                got.complete(ask.get());
+            } catch (Throwable e) {
+                got.completeExceptionally(e);
+            }
+        });
+        try {
+            out.addAll(got.get(2, java.util.concurrent.TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            out.add("Interrupted.");
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            out.add("Couldn't ask on " + p.getUsername() + "'s world: " + e);
+        }
+    }
+
+    private static String num(double v) {
+        return String.format(java.util.Locale.ROOT, "%.3f", v).replaceAll("0+$", "").replaceAll("\\.$", "");
+    }
+
+    private static String signed(double v) {
+        return (v >= 0 ? "+" : "") + num(v);
     }
 
     /**
