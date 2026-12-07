@@ -60,7 +60,7 @@ public final class Scale {
         return pointsFromSteps(2.0 * grade + prOffset);
     }
 
-    // ------------------------------------------------------------- stack counts, proposed for 0.2 (not in 0.1)
+    // ------------------------------------------------------------- stack counts (proposed for scale 0.2; power.md, "Stacks")
 
     /** The shape of the proposed count rule between a stack of 1 and the trivializing amount. */
     public enum StackShape { LOG, LINEAR }
@@ -68,8 +68,7 @@ public final class Scale {
     /**
      * The points of a stack of {@code count} of one item under the count rule proposed for scale 0.2: the item's own
      * points at 1, one tier up ({@code upPoints}) at the trivializing amount and above, interpolated in between. An
-     * item with no amount (null) never climbs. Scale 0.1 has no count rule, so ratings don't use this yet; it's
-     * here so the port is checked against the proposal's vectors.
+     * item with no amount (null) never climbs. The ratings use the log shape (chosen 2026-11-10; since power 1.1).
      */
     public static double stackPoints(double ownPoints, double upPoints, long count, Long trivializingAmount, StackShape shape) {
         if (trivializingAmount != null && count >= trivializingAmount) return upPoints;

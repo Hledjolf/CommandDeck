@@ -14,7 +14,7 @@ public interface Loot {
         return Installed.current();
     }
 
-    /** {@code "1.0"}. */
+    /** {@code "1.1"} ({@code "1.0"} before CommandDeck 1.4.2, without {@link #revision}). */
     String apiVersion();
 
     /**
@@ -43,6 +43,19 @@ public interface Loot {
      * Rolls a drop list and applies every rule on that list (sources {@code lists}). Drops nothing: the caller hands
      * out the stacks. {@code world} and {@code pos}: where it happens (for {@code {here}} and the power check's zone),
      * or null.
+     * <p>
+     * <b>A list a mod registered is held to the power curve whole</b> (since 1.1): nothing in it is the game's, so every stack
+     * counts as an extra. One over the zone's Hard band, or one the scale can't rate, isn't in the answer unless the operator
+     * approved it or opted in, and the server log says so once. Without a place, or where the zone can't be told, only cosmetic
+     * and approved items are left. Of a game list, only what rules added is checked.
      */
     List<ItemCount> roll(String owner, String listId, String actor, String world, BlockPos pos);
+
+    /**
+     * A number that goes up when anything moves {@link #odds} without moving their fingerprint: a loot cap, a mod's list registered,
+     * registered again or removed, the entries of {@code item_tag}, {@code entity_tag} or {@code block_tag}, and {@code /deck reload}
+     * (since 1.1). Keep odds by source, list, fingerprint and this. It starts over at each server start, so keep none across one.
+     * Any thread.
+     */
+    long revision();
 }

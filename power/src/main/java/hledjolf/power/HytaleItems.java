@@ -19,6 +19,8 @@ import java.util.Set;
  * damage against the iron weapon of their family. Grades are rounded to 2 places, as the scale publishes them;</li>
  * <li>consumables and anything else that applies effects: the sum of their effects' deltas, flagged
  * {@link Rating#EFFECT}, with no zone (a delta isn't a level);</li>
+ * <li>cosmetic (1.1): the game shows it has no stats and no recipe takes it ({@link ItemStats.Worth}). 0 points, flagged
+ * {@link Rating#COSMETIC}, for a mod's item and for a vanilla one the table doesn't place;</li>
  * <li>materials and tools: a vanilla one keeps the table's zone; a mod's has none until it can declare one (placing
  * them by recipes alone was tried and dropped, CD-115);</li>
  * <li>anything else: unrated, with the reason.</li>
@@ -59,7 +61,12 @@ public final class HytaleItems {
      *
      * @param vanillaNotInTable vanilla items the table doesn't have (the game is newer than the table)
      */
-    public record Pass(Map<String, Rated> items, List<Mismatch> mismatches, int vanilla, int mod, int vanillaNotInTable, long nanos) {}
+    public record Pass(Map<String, Rated> items, List<Mismatch> mismatches, int vanilla, int mod, int vanillaNotInTable, long nanos) {
+        /** How many items are rated cosmetic: the game's, or the mods'. */
+        public long cosmetic(boolean vanillaOnes) {
+            return items.values().stream().filter(r -> r.stats().vanilla() == vanillaOnes && r.rating().has(Rating.COSMETIC)).count();
+        }
+    }
 
     /** The scale generator's kinds, in its order. */
     public static String kind(ItemStats s) {
@@ -174,6 +181,14 @@ public final class HytaleItems {
 
     /** Rates every item: the method, then the table's safety net for vanilla items. */
     public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects) {
+        return rate(items, table, effects, Set.of());
+    }
+
+    /**
+     * The same, where {@code notForShow} are the items their mods say aren't for show (CD-C107): never cosmetic, so a mod's
+     * such item with no points of its own is unrated and goes to the operator.
+     */
+    public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects, Set<String> notForShow) {
         long start = System.nanoTime();
         Map<String, ItemStats> byId = new LinkedHashMap<>();
         for (ItemStats s : items) byId.put(s.id(), s);
@@ -187,6 +202,13 @@ public final class HytaleItems {
             HytaleTable.Item t = s.vanilla() ? table.item(s.id()) : null;
             if (s.vanilla()) vanilla++;
             else mod++;
+            // Cosmetic: for what the table doesn't place. Where it does, its zone stands.
+            boolean forShow = !notForShow.contains(s.id());
+            if (forShow && s.worth().none() && (t == null || t.zone() == null && table.itemPoints(s.id()) == null)) {
+                if (s.vanilla() && t == null) notInTable++;
+                out.put(s.id(), new Rated(s, f.kind(), new Rating(0.0, null, Set.of(Rating.COSMETIC), null, version), f.rating(), null));
+                continue;
+            }
             if (t == null) {
                 if (s.vanilla()) notInTable++;
                 Rating r = f.rating();
@@ -195,6 +217,8 @@ public final class HytaleItems {
                     flags.add(Rating.UNRATED);
                     String reason = r.reason();
                     if (reason != null && reason.startsWith("a material")) reason += ", and no zone until its mod declares one";
+                    if (!forShow) reason += "; its mod says it isn't for show";
+                    else if (s.worth().unread() != null) reason += "; the game doesn't show " + s.worth().unread() + ", so it isn't counted as cosmetic";
                     r = new Rating(null, null, flags, reason, version);
                 }
                 out.put(s.id(), new Rated(s, f.kind(), r, f.rating(), f.grade()));

@@ -36,12 +36,13 @@ import java.util.regex.Pattern;
 /**
  * The event bus ({@code events.md}). Emits may come from any game thread and go to their world's queue; the
  * adapter calls {@link #deliver(String)} at the end of each world's tick, on its thread, and for server-wide events
- * once a tick on the thread it chooses. Delivery has a budget per call ({@code event_budget_ms}); what's left waits
+ * once a tick on the thread it chooses. An event goes to the subscriptions there were when it was emitted, less those
+ * cancelled since. Delivery has a budget per call ({@code event_budget_ms}); what's left waits
  * for the next tick, in order. Subscribers run with the evaluator's budget; one over it on
  * {@link #SUSPEND_OVER} of its last {@link #SUSPEND_WINDOW} calls is suspended until an operator resumes it.
  */
 public final class EventBus implements Events {
-    public static final String API_VERSION = "1.0";
+    public static final String API_VERSION = "1.1";
     public static final int MAX_PAYLOAD_BYTES = 4096;
     public static final int MAX_SUBSCRIPTIONS_PER_MOD = 256;
     public static final int MAX_SUBSCRIPTIONS = 4096;
@@ -92,8 +93,9 @@ public final class EventBus implements Events {
 
     private record TypeEntry(EventTypeRegistration reg, Map<String, Object> schema, AtomicLong delivered) {}
 
+    /** {@code to}: the subscriptions to this type at the emit, in the order they were made. */
     private record Event(String type, long id, long tick, String world, String emitter, String owner,
-                         Map<String, Object> map, String json) implements EventView {
+                         Map<String, Object> map, String json, List<Sub> to) implements EventView {
         @Override
         public JsonObjectView payload() {
             return Jv.view(map);
@@ -108,6 +110,8 @@ public final class EventBus implements Events {
     private final class Sub implements Subscription {
         final String owner;
         final String pattern;
+        /** A namespace's pattern ({@code mymod.*}) as its types start ({@code mymod.}); else null. */
+        final String starts;
         final EventFilter filter;
         final Listener listener;
         /** An operator's {@code /deck events watch}: may be {@code *}, isn't counted or suspended. */
@@ -123,6 +127,7 @@ public final class EventBus implements Events {
         Sub(String owner, String pattern, EventFilter filter, Listener listener, boolean tap) {
             this.owner = owner;
             this.pattern = pattern;
+            this.starts = pattern.endsWith(".*") ? pattern.substring(0, pattern.length() - 1) : null;
             this.filter = filter == null ? EventFilter.any() : filter;
             this.listener = listener;
             this.tap = tap;
@@ -146,7 +151,12 @@ public final class EventBus implements Events {
         @Override
         public void cancel() {
             cancelled = true;
-            subs.remove(this);
+            // Out of the list first: while it might still get an event, its type counts as heard.
+            if (subs.remove(this)) listening.computeIfPresent(pattern, (p, n) -> n == 1 ? null : n - 1);
+        }
+
+        boolean hears(String type) {
+            return starts != null ? type.startsWith(starts) : pattern.equals(type) || pattern.equals("*");
         }
 
         /** Records one call; true when this one tipped it into suspension. */
@@ -188,6 +198,8 @@ public final class EventBus implements Events {
     private final Map<String, TypeEntry> types = new ConcurrentHashMap<>();
     private final Map<String, String> namespaces = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<Sub> subs = new CopyOnWriteArrayList<>();
+    /** How many subscriptions each pattern has, so {@link #heard} is a lookup. */
+    private final Map<String, Integer> listening = new ConcurrentHashMap<>();
     private final Map<String, Queue<Event>> queues = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> queued = new ConcurrentHashMap<>();
     private final Map<String, Long> fullLogged = new ConcurrentHashMap<>();
@@ -303,10 +315,13 @@ public final class EventBus implements Events {
             }
             return Emitted.refused("queue_full", null, "The event queue is full.");
         }
+        // Who gets it is decided here, by one look at the list: a subscription made later, even in this tick, doesn't.
+        List<Sub> to = new ArrayList<>();
+        for (Sub s : subs) if (s.hears(type)) to.add(s);
         long id = nextId.incrementAndGet();
         n.incrementAndGet();
         queues.computeIfAbsent(key, k -> new ConcurrentLinkedQueue<>())
-            .add(new Event(type, id, host.tick(world), world, emitter, owner, map, json));
+            .add(new Event(type, id, host.tick(world), world, emitter, owner, map, json, to));
         return Emitted.accepted(id);
     }
 
@@ -352,23 +367,22 @@ public final class EventBus implements Events {
         }
         if (mine >= MAX_SUBSCRIPTIONS_PER_MOD) return new Refused("too_many", mod + " already has " + mine + " subscriptions, its most.");
         if (all >= MAX_SUBSCRIPTIONS) return new Refused("too_many", "The server already has " + all + " subscriptions, its most.");
-        Sub s = new Sub(owner, pattern, filter, listener, false);
+        return add(new Sub(owner, pattern, filter, listener, false));
+    }
+
+    /** Counted before it's in the list: from the moment it could get an event, its type is heard. */
+    private Sub add(Sub s) {
+        listening.merge(s.pattern, 1, Integer::sum);
         subs.add(s);
         return s;
     }
 
-    /**
-     * Whether any subscription (or an operator's watch) would get an event of this type now, whatever its filter: so an
-     * emitter can skip building events nobody hears ({@code core.loot_dropped}).
-     */
+    @Override
     public boolean heard(String type) {
-        if (type == null) return false;
-        for (Sub s : subs) {
-            if (s.cancelled || s.suspended) continue;
-            if (s.pattern.equals("*") || s.pattern.equals(type)
-                || (s.pattern.endsWith(".*") && type.startsWith(s.pattern.substring(0, s.pattern.length() - 1)))) return true;
-        }
-        return false;
+        if (type == null || listening.isEmpty()) return false;
+        if (listening.containsKey(type) || listening.containsKey("*")) return true;
+        int dot = type.indexOf('.');
+        return dot > 0 && listening.containsKey(type.substring(0, dot) + ".*");
     }
 
     /** An operator's {@code /deck events watch <pattern>}: {@code *} allowed, not counted, never suspended. */
@@ -376,9 +390,7 @@ public final class EventBus implements Events {
         if (pattern == null || !("*".equals(pattern) || SUBSCRIBE.matcher(pattern).matches())) {
             return new Refused("invalid", "A pattern is *, a type (core.deed) or a namespace with a star (mymod.*).");
         }
-        Sub s = new Sub(owner, pattern, null, listener, true);
-        subs.add(s);
-        return s;
+        return add(new Sub(owner, pattern, null, listener, true));
     }
 
     @Override
@@ -491,8 +503,8 @@ public final class EventBus implements Events {
         TypeEntry t = types.get(e.type());
         if (t != null) t.delivered().incrementAndGet();
         long budget = limits.subscriberBudgetMicros();
-        for (Sub s : subs) {
-            if (s.cancelled || s.suspended || !matches(s, e)) continue;
+        for (Sub s : e.to()) {
+            if (s.cancelled || s.suspended || !passes(s.filter, e)) continue;
             long t0 = clock.getAsLong();
             try {
                 s.listener.onEvent(e);
@@ -514,15 +526,7 @@ public final class EventBus implements Events {
         }
     }
 
-    private boolean matches(Sub s, Event e) {
-        if (!s.pattern.equals("*")) {
-            if (s.pattern.endsWith(".*")) {
-                if (!e.type().startsWith(s.pattern.substring(0, s.pattern.length() - 1))) return false;
-            } else if (!s.pattern.equals(e.type())) {
-                return false;
-            }
-        }
-        EventFilter f = s.filter;
+    private boolean passes(EventFilter f, Event e) {
         if (f.world() != null && !f.world().equals(e.world())) return false;
         for (Map.Entry<String, String> x : f.fields().entrySet()) {
             Object v = at(e.map(), x.getKey());
@@ -584,7 +588,8 @@ public final class EventBus implements Events {
     /** {@code core.loot_dropped}'s payload ({@code loot.md}, "The {@code core.loot_dropped} event"). */
     public static final String LOOT_DROPPED_SCHEMA = "{\"type\": \"object\", \"required\": [\"source\", \"list_swapped\", \"stacks\", \"fingerprint\"],"
         + " \"properties\": {\"source\": {\"type\": \"object\", \"required\": [\"kind\", \"id\"], \"properties\": {\"kind\": {\"enum\": [\"block\", \"mob\","
-        + " \"container\", \"list\"]}, \"id\": {\"type\": \"string\"}}}, \"list\": {\"type\": \"string\"}, \"list_swapped\": {\"type\": \"boolean\"},"
+        + " \"container\", \"list\"]}, \"id\": {\"type\": \"string\"}, \"route\": {\"enum\": [\"breaking\", \"soft\", \"harvest\", \"physics\", \"tool\"]},"
+        + " \"state\": {\"type\": \"string\"}}}, \"list\": {\"type\": \"string\"}, \"list_swapped\": {\"type\": \"boolean\"},"
         + " \"position\": " + POSITION + ", \"world\": {\"type\": \"string\"}, \"actor\": {\"type\": \"string\"},"
         + " \"stacks\": {\"type\": \"array\", \"items\": {\"type\": \"array\", \"minItems\": 2, \"maxItems\": 2}},"
         + " \"fingerprint\": {\"type\": \"string\"}, \"owner\": {\"type\": \"string\"}}}";

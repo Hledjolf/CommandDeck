@@ -255,7 +255,66 @@ public final class BonusService implements Bonuses {
         } catch (Jv.ParseException e) {
             return Registered.refused("invalid: not JSON (" + e.getMessage() + ")");
         }
-        return registerParsed(owner, name, doc);
+        Registered r = registerParsed(owner, name, doc);
+        if (r.ok()) {
+            synchronized (this) {
+                fromContent.remove(owner + "/" + name);
+            }
+        }
+        return r;
+    }
+
+    /** A rule from a mod's own files. */
+    public record ContentRule(String owner, String name, String json) {}
+
+    /** The rules {@link #replaceContent} put in, by key. */
+    private final Set<String> fromContent = new java.util.HashSet<>();
+
+    /** Why a rule isn't in the format, or null. Registers nothing (since 1.4.2). */
+    public String check(String owner, String name, String ruleJson) {
+        if (name == null || !name.matches(NAME)) return "invalid: a rule's name is lower case: letters, digits and _ . / -";
+        try {
+            read(owner, name, Jv.parse(ruleJson == null ? "" : ruleJson));
+            return null;
+        } catch (Jv.ParseException e) {
+            return "invalid: not JSON (" + e.getMessage() + ")";
+        } catch (Invalid e) {
+            return e.getMessage();
+        }
+    }
+
+    /**
+     * The rules mods ship in files, replacing every one given before (since 1.4.2). Each is its mod's, as if the mod had registered
+     * it, and counts toward its limit; one a mod registers in code under the same name stays the mod's. Returns the problems.
+     */
+    public List<String> replaceContent(List<ContentRule> given) {
+        synchronized (this) {
+            for (String key : fromContent) {
+                Rule r = rules.remove(key);
+                if (r != null) perMod.merge(modOf(r.owner()), -1, Integer::sum);
+            }
+            fromContent.clear();
+            snapshot = null;
+        }
+        List<String> problems = new ArrayList<>();
+        for (ContentRule c : given) {
+            String key = c.owner() + "/" + c.name();
+            synchronized (this) {
+                if (rules.containsKey(key)) {
+                    problems.add(key + ": the mod registers a rule of that name itself; the one in its files is left out");
+                    continue;
+                }
+            }
+            Registered r = registerParsed(c.owner(), c.name(), Jv.parse(c.json()));
+            if (!r.ok()) {
+                problems.add(key + ": " + r.reason());
+                continue;
+            }
+            synchronized (this) {
+                fromContent.add(key);
+            }
+        }
+        return problems;
     }
 
     private Registered registerParsed(String owner, String name, Object doc) {

@@ -19,7 +19,7 @@ public record Rating(Double points, Integer zone, Set<String> flags, String reas
     public static final String DECLARED = "declared";
     /** Rated from the effects it applies (a potion, food with a buff): its points are a delta, and it has no zone. */
     public static final String EFFECT = "effect";
-    /** No combat value: looks and messages, or a material or tool placed by zone only. */
+    /** Worth nothing in a fight: an effect that's only looks and messages, or an item the game shows has no stats (since 1.1). */
     public static final String COSMETIC = "cosmetic";
     /** On the scale's generated list of items more than a step outside their zone. Its points are its stats' all the same. */
     public static final String ANOMALY = "anomaly";

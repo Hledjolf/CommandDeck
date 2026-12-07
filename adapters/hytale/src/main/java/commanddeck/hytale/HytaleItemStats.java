@@ -37,7 +37,7 @@ import java.util.Set;
  * <li><b>effects:</b> the effects its interaction variables apply ({@code ApplyEffect}), and Health changes
  * ({@code ChangeStat}) as instant heals.</li>
  * </ul>
- * Interactions point at each other by asset id; the walk reads those ids from the interactions' fields, so it
+ * And what the game shows it's good for at all ({@link HytaleWorth}), for the cosmetic items. Interactions point at each other by asset id; the walk reads those ids from the interactions' fields, so it
  * follows whatever kind of interaction the game or a mod uses. Runs once per start and per {@code /deck reload}.
  */
 final class HytaleItemStats {
@@ -46,25 +46,43 @@ final class HytaleItemStats {
     /** The game's own pack: its items are vanilla. */
     static final String VANILLA_PACK = "Hytale:Hytale";
 
-    /** Every installed item but the unknown placeholder. */
-    static List<ItemStats> read() {
+    /** Every installed item but the unknown placeholder. {@code problems} gets a line for what couldn't be read of all of them. */
+    static List<ItemStats> read(java.util.function.Consumer<String> problems) {
+        HytaleWorth worth = null;
+        try {
+            worth = new HytaleWorth();
+        } catch (RuntimeException | LinkageError e) {
+            problems.accept("no item can be told to be cosmetic: " + e);
+        }
+        Map<String, Integer> unread = new java.util.TreeMap<>();
         int health = EntityStatType.getAssetMap().getIndex("Health");
         Map<Class<?>, List<Field>> fields = new HashMap<>();
         List<ItemStats> out = new ArrayList<>();
         for (Item it : Item.getAssetMap().getAssetMap().values()) {
             if (it == null || it == Item.UNKNOWN || it.getId() == null) continue;
             try {
-                out.add(stats(it, health, fields));
+                out.add(stats(it, health, fields, worth, unread));
             } catch (RuntimeException e) {
                 // An item the walk can't read is rated as one without stats.
                 out.add(new ItemStats(it.getId(), VANILLA_PACK.equals(Item.getAssetMap().getAssetPack(it.getId())), List.of(), false, false,
                         false, null, null, List.of(), List.of()));
             }
         }
+        unread.forEach((why, n) -> problems.accept(n + " items can't be told to be cosmetic: " + why));
         return out;
     }
 
-    private static ItemStats stats(Item it, int health, Map<Class<?>, List<Field>> fields) {
+    private static ItemStats.Worth worth(HytaleWorth w, Item it, boolean damage, boolean effects, Map<String, Integer> unread) {
+        if (w == null) return ItemStats.Worth.UNREAD;
+        try {
+            return w.of(it, damage, effects);
+        } catch (RuntimeException | LinkageError e) {
+            unread.merge(String.valueOf(e), 1, Integer::sum);
+            return ItemStats.Worth.UNREAD;
+        }
+    }
+
+    private static ItemStats stats(Item it, int health, Map<Class<?>, List<Field>> fields, HytaleWorth worth, Map<String, Integer> unread) {
         String id = it.getId();
         List<String> categories = it.getCategories() == null ? List.of() : Arrays.asList(it.getCategories());
         List<String> resources = new ArrayList<>();
@@ -90,7 +108,8 @@ final class HytaleItemStats {
             }
         }
         return new ItemStats(id, VANILLA_PACK.equals(Item.getAssetMap().getAssetPack(id)), categories, it.isConsumable(), it.getTool() != null,
-                it.getWeapon() != null, armor(it.getArmor(), health), anyDamage ? damage : null, new ArrayList<>(effects.values()), resources);
+                it.getWeapon() != null, armor(it.getArmor(), health), anyDamage ? damage : null, new ArrayList<>(effects.values()), resources,
+                worth(worth, it, anyDamage, !effects.isEmpty(), unread));
     }
 
     static ItemStats.Armor armor(ItemArmor a, int health) {

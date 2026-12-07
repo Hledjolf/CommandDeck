@@ -47,6 +47,12 @@
 !/loot/build.gradle.kts
 /loot/src/*
 !/loot/src/main/
+!/loader/
+/loader/*
+!/loader/src/
+!/loader/build.gradle.kts
+/loader/src/*
+!/loader/src/main/
 !/core/
 /core/*
 !/core/src/

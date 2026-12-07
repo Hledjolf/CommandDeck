@@ -1,6 +1,8 @@
 package hledjolf.power.api;
 
 import java.util.List;
+import java.util.OptionalDouble;
+import java.util.OptionalLong;
 
 /**
  * Power ratings on Game Tactics Analysis's power scale ({@code gametacticsanalysis.power}): rate items, effects and
@@ -13,17 +15,27 @@ public interface Power {
         return Installed.current();
     }
 
-    /** {@code "1.0"}. */
+    /** {@code "1.1"} ({@code "1.0"} before CommandDeck 1.4.2, without {@link #zoneReference} and {@link #trivializingAmount}). */
     String apiVersion();
 
     /** The scale's {@code format_version}. */
     String scaleVersion();
 
+    /** A zone's reference points: what its best common gear is worth. Empty for zone 0 and a zone the scale doesn't have (since 1.1). */
+    OptionalDouble zoneReference(int zone);
+
+    /**
+     * How many of a material would craft all the gear of the lowest zone whose gear takes it: a stack of that many counts one
+     * tier up. Empty for an item no gear takes (since 1.1). It's the table's amount, even under 20, where
+     * {@link #rateBundle}'s curve ends at the item's own zone's reference.
+     */
+    OptionalLong trivializingAmount(String itemId);
+
     /**
      * An item's rating, vanilla or a mod's, rated from the game's registry at server start: armor and weapons from
-     * their stats, consumables and other items that apply effects from those effects, anything else unrated (a vanilla
-     * item keeps the scale's zone). A stack counts by the scale's count rule; until the scale has one, a stack
-     * counts once.
+     * their stats, consumables and other items that apply effects from those effects, 0 and {@link Rating#COSMETIC} for one
+     * the game shows has no stats and no recipe takes (since 1.1), anything else unrated (a vanilla item keeps the scale's
+     * zone). It's one unit's rating, whatever the count: {@link #rateBundle} says what a stack is worth.
      */
     Rating rateItem(String itemId, long count);
 
@@ -32,7 +44,10 @@ public interface Power {
 
     /**
      * A bundle's rating. The scale doesn't define bundles of different items yet: until it does, a bundle rates as
-     * the highest of its parts, an item without points at its zone's reference points, and says {@code provisional}.
+     * the highest of its parts, and says {@code provisional}. A material (a zone and no points) counts as its zone's
+     * reference less one item grade step for one unit, and rises with the amount, on a log curve, to one tier up at its
+     * trivializing amount (since 1.1; before, any amount counted as the zone's reference). Under an amount of 20 the curve
+     * ends at the item's own zone's reference instead, and an item already at or above it keeps its own points.
      */
     Rating rateBundle(List<ItemCount> items);
 

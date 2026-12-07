@@ -20,6 +20,7 @@ import commanddeck.api.StepEvent;
 import commanddeck.api.StopPoint;
 import commanddeck.command.Preset;
 import commanddeck.macro.Macro;
+import hledjolf.loader.api.Report;
 import hledjolf.work.WorkService;
 import hledjolf.work.api.JobHandle;
 import hledjolf.work.api.JobInfo;
@@ -155,6 +156,13 @@ final class DeckCommand extends AbstractAsyncCommand {
                     bonus(args, out);
                 }
                 return;
+            case "content":
+                if (!plugin.game().isOperator(presser)) {
+                    out.add("Only operators can see and reload the server's content.");
+                } else {
+                    content(args, out);
+                }
+                return;
             case "alive":
                 if (args.size() != 2) {
                     out.add("Usage: /deck alive <player>");
@@ -184,6 +192,63 @@ final class DeckCommand extends AbstractAsyncCommand {
         if (!DeckPage.open(p, plugin.windowFor(presser), plugin.getLogger())) out.add("Can't open the window: you aren't in a world.");
     }
 
+    /** The most lines {@code /deck content} says in chat; the log has every problem. */
+    static final int CONTENT_LINES = 40;
+
+    /** {@code /deck content}: what the shared loader made of every mod's content. */
+    private void content(List<String> args, List<String> out) {
+        hledjolf.loader.LoaderService loader = plugin.content();
+        if (args.size() == 2 && args.get(1).equalsIgnoreCase("reload")) {
+            loader.reload();
+            out.add("Reading every mod's content, and the server's in " + plugin.ecosystemDir() + ", again. /deck content says what came of it.");
+            return;
+        }
+        Report r = loader.report();
+        if (args.size() == 1) {
+            contentSummary(loader, r, out);
+        } else if (args.size() <= 3) {
+            String format = loader.formats().keySet().stream().filter(f -> f.equalsIgnoreCase(args.get(1))).findFirst().orElse(null);
+            if (format == null) out.add("No installed mod reads " + args.get(1) + ". The formats: " + String.join(", ", loader.formats().keySet()));
+            else contentOf(r, format, args.size() == 3 ? args.get(2) : null, out);
+        } else {
+            out.add("Usage: /deck content, /deck content <format> [<mod>], or /deck content reload");
+        }
+        if (out.size() > CONTENT_LINES) {
+            int more = out.size() - CONTENT_LINES + 1;
+            out.subList(CONTENT_LINES - 1, out.size()).clear();
+            out.add("... and " + more + " more. Name a format and a mod to see less at a time; the server's log has every problem.");
+        }
+    }
+
+    private static void contentSummary(hledjolf.loader.LoaderService loader, Report r, List<String> out) {
+        Map<String, Map<String, Map<Report.Status, Integer>>> by = new java.util.TreeMap<>();
+        for (Report.Entry e : r.entries()) {
+            by.computeIfAbsent(e.format(), k -> new java.util.TreeMap<>()).computeIfAbsent(e.mod(), k -> new java.util.EnumMap<>(Report.Status.class)).merge(e.status(), 1, Integer::sum);
+        }
+        loader.formats().forEach((format, owner) -> {
+            Map<String, Map<Report.Status, Integer>> mods = by.getOrDefault(format, Map.of());
+            out.add(format + " (" + owner + "): " + (mods.isEmpty() ? "no content" : ""));
+            mods.forEach((mod, n) -> out.add("  " + mod + ": " + hledjolf.loader.LoaderService.counts(n)));
+        });
+        for (Report.Waiting w : r.waiting()) out.add(hledjolf.loader.LoaderService.waiting(w));
+        out.addAll(hledjolf.loader.LoaderService.lines(new Report(List.of(), r.files(), r.overrides(), r.overruled(), r.warnings(), List.of())));
+    }
+
+    private static void contentOf(Report r, String format, String mod, List<String> out) {
+        for (Report.Entry e : r.entries()) {
+            if (!e.format().equals(format) || (mod != null && !e.mod().equalsIgnoreCase(mod))) continue;
+            StringBuilder b = new StringBuilder(e.id()).append(": ").append(e.status());
+            if (e.message() != null) b.append(": ").append(e.message());
+            else if (!e.dormant().isEmpty()) b.append(": ").append(String.join(", ", e.dormant().stream().map(hledjolf.loader.api.Dormant::id).toList())).append(e.dormant().size() == 1 ? " isn't there" : " aren't there");
+            if (e.overridden()) b.append(" (the server's, in ").append(e.file()).append(")");
+            out.add(b.toString());
+        }
+        for (Report.FileProblem p : r.files()) {
+            if (format.equals(p.format()) && (mod == null || mod.equalsIgnoreCase(p.mod()))) out.add(p.mod() + ", " + p.file() + ": " + p.message());
+        }
+        if (out.isEmpty()) out.add("No " + format + (mod == null ? "" : " in " + mod) + ".");
+    }
+
     /** One space per line: an empty message may not show as a line. */
     static void blank(List<String> out) {
         for (int i = 0; i < BLANK_LINES; i++) out.add(" ");
@@ -196,6 +261,7 @@ final class DeckCommand extends AbstractAsyncCommand {
         out.add("/deck stop: stop your runs. /deck stop all: everyone's (operators)");
         out.add("/deck list: what you can run, and your runs");
         out.add("/deck reload: read the sidecars, macros and settings again (operators)");
+        out.add("/deck content: the kits, quests, effects and rules mods ship, and what didn't load. /deck content <format> [<mod>]: each one. /deck content reload: read them again (operators)");
         out.add("/deck blank: lots of blank lines, to push the chat out of view");
         out.add("/deck alive <player>: fails unless that player is online and alive, so a macro stops there");
         out.add("/deck work: other mods' long jobs. /deck work pause|resume|stop <id>, /deck work stop all <mod> (operators)");

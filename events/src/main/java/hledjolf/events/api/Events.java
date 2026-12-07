@@ -14,7 +14,7 @@ public interface Events {
         return Installed.current();
     }
 
-    /** {@code "1.0"}. */
+    /** {@code "1.1"} ({@code "1.0"} before CommandDeck 1.4.2, without {@link #heard}). */
     String apiVersion();
 
     Registered registerEventType(EventTypeRegistration registration);
@@ -27,7 +27,21 @@ public interface Events {
      */
     Emitted emit(String type, String payloadJson, String world, String owner);
 
-    /** {@code pattern}: a type ({@code core.deed}) or a namespace with a star ({@code customaffordances.*}). */
+    /**
+     * Whether any subscription, or an operator's watch, is there for this type now: for the type itself or its namespace,
+     * whatever its filter, and also while it's suspended (since 1.1). An emitter that would have to gather data or build a large
+     * payload asks first, and skips an event nobody would get. An event goes to the subscriptions there are when it's
+     * emitted, so skipping one nobody hears never costs a subscriber anything.
+     * <p>
+     * <b>Ask at every emit, and never keep the answer:</b> a mod can subscribe at any time, and an emitter that remembered
+     * {@code false} would never tell it anything. It costs a lookup. Any thread.
+     */
+    boolean heard(String type);
+
+    /**
+     * {@code pattern}: a type ({@code core.deed}) or a namespace with a star ({@code customaffordances.*}). It gets the events
+     * emitted from now on, not those already waiting for the end of the tick (since 1.1).
+     */
     Subscription subscribe(String owner, String pattern, EventFilter filter, Listener listener);
 
     /** Cancels every subscription of this owner and its scoped owners ({@code owner/...}). Returns how many. */

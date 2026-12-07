@@ -362,7 +362,7 @@ public final class HytaleLines {
             case "escape_adjacent":
                 return "Two of \\ , [ ] \" ' next to each other, or one of them ending a value with more after it, can't be sent (the game skips the character after an escape)";
             case "brackets":
-                return "Brackets must come in non-empty, unnested pairs";
+                return "Brackets must come in non-empty, unnested pairs, with no comma right beside one";
             case "quote":
                 return "Quotes must come in pairs";
             case "option":

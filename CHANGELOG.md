@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.4.2 (2026-12-05)
+
+Tested on Hytale server 0.7.7.
+
+- **Fixed: typing in the window could disconnect you** if another mod's window opened about a third of a second later.
+- **Fixed: the line shown as "exactly the line that is sent" could be out of date** when you typed in a field and then quickly in the search box. Run always sent what you had typed.
+- The message for a line with a comma right beside a bracket now says so.
+- **One loader for every mod's content:** mods can ship kits, quests, effects, loot rules, bonuses and command sidecars as data files, and a mod can be nothing but data.
+  - **`/deck content`** (operators) shows what loaded, what didn't and why. `/deck content <format> [<mod>]` lists each entry, and `/deck content reload` reads it all again.
+  - **Your own content and changes** go in the new folder `ecosystem/`, beside `mods/`: `default/` for your own, `overrides/` to replace or turn off any mod's. The README says how.
+  - Loot and bonus rules can now come from mods' files too, not only from your `loot/` and `bonus/` folders.
+- **Loot rules:**
+  - **Changed: where an area's zone can't be told** (some portal worlds, for example), what rules add is now held back instead of let through. Approve the item in `LootApprovedItems`, or set `LootPowerOptIn`, to let it drop. What the game drops is untouched.
+  - **Changed: a costume or a decoration a rule adds is never held back.** When the game shows that an item has no damage, stats, effects or tool use, and no recipe takes it, it counts as worth nothing.
+  - **Changed: a list of drops that another mod made itself** and hands out through CommandDeck is now held to what the area allows, like anything a rule adds.
+  - **Fixed: rules now apply when the game's own roll gives nothing.** An item added to a mob or plant that often drops nothing only ever appeared beside its other drops.
+  - **Fixed: a misspelt item or drop list** in a rule is now named in the log at start, on `/deck reload` and when a mod registers the rule. The rule does nothing until it's right. Before, a misspelt swap took the drop away.
+- **For mod authors:**
+  - **The content loader** (`hledjolf.loader.api` 1.0, `Loader.lookup()`): register a format and get its entries from every installed mod, checked, with ids, overrides and references between mods worked out. `ContentId` is a command argument for them.
+  - `core.loot_dropped` is raised for every roll, also one that gave nothing. Its `source` now has the block's `route` and `state`.
+  - Its `list` is the list the game really rolled: the block's own list for the tool (gravel with a pickaxe), or none for a block a player placed that drops itself.
+  - `odds` also covers what a block drops without a drop list (stone, ore).
+  - **Loot 1.1:** `revision()` goes up when anything moves `odds` without moving their fingerprint. `roll` of a list your mod registered gives only what the zone's Hard band allows, what the operator approved, and cosmetic items. Give it a place, or only those last two come.
+  - **Power 1.1:** `zoneReference(zone)` and `trivializingAmount(itemId)`. A material counts as its zone's reference less one item grade step for one unit, and rises with the amount to one tier up, so one to three copper bars fit a zone 1 errand, and four don't. Before, any amount counted as the zone's reference. For an item needed fewer than 20 times for anything (sticks, an emerald), a stack rises only to its own zone's reference, so ten sticks fit a zone 1 gift and an emerald is more than an errand. A mod can say which of its items aren't for show because their use is in its code (a lockpick): `sidecars/power/`, format `commanddeck.power`, `"for_show": false`. Such an item is never counted as cosmetic, so the operator approves it. Items the game shows have no stats are rated 0 and flagged `cosmetic`.
+  - **Events 1.1:** `heard(type)` says whether anything listens, so you can skip building an event nobody gets. Ask at every emit. An event now goes to whoever was subscribed when it was emitted, not when it's delivered at the end of the tick.
+
 ## 1.4.1 (2026-12-01)
 
 Tested on Hytale server 0.7.7.

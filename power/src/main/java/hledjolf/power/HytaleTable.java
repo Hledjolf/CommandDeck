@@ -48,8 +48,10 @@ public final class HytaleTable {
     private final TreeMap<Integer, Zone> zones;
     private final Map<String, String> anomalies;
     private final Map<String, Item> items;
+    private final Map<String, Long> amounts;
 
-    private HytaleTable(Map<String, String[]> singles, TreeMap<Integer, Zone> zones, Map<String, String> anomalies, Map<String, Item> items) {
+    private HytaleTable(Map<String, String[]> singles, TreeMap<Integer, Zone> zones, Map<String, String> anomalies, Map<String, Item> items,
+                        Map<String, Long> amounts) {
         this.scaleVersion = field(singles, "scale")[1];
         this.itemsFrom = field(singles, "items_from")[1];
         this.prOffset = Double.parseDouble(field(singles, "pr_offset")[1]);
@@ -64,6 +66,7 @@ public final class HytaleTable {
         this.zones = zones;
         this.anomalies = Collections.unmodifiableMap(anomalies);
         this.items = Collections.unmodifiableMap(items);
+        this.amounts = Collections.unmodifiableMap(amounts);
     }
 
     private static String[] field(Map<String, String[]> singles, String name) {
@@ -88,6 +91,7 @@ public final class HytaleTable {
         TreeMap<Integer, Zone> zones = new TreeMap<>();
         Map<String, String> anomalies = new HashMap<>();
         Map<String, Item> items = new HashMap<>();
+        Map<String, Long> amounts = new HashMap<>();
         BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         for (String line = r.readLine(); line != null; line = r.readLine()) {
             if (line.isEmpty() || line.startsWith("#")) continue;
@@ -101,6 +105,9 @@ public final class HytaleTable {
                 case "anomaly":
                     anomalies.put(f[1], f[2]);
                     break;
+                case "amount":
+                    amounts.put(f[1], Long.valueOf(f[2]));
+                    break;
                 case "item":
                     items.put(f[1], new Item(f[1], f[2], f[3].equals("-") ? null : Integer.valueOf(f[3]), num(f[4]),
                             f[5].equals("-") ? null : f[5], orZero(num(f[6])), orZero(num(f[7]))));
@@ -109,7 +116,7 @@ public final class HytaleTable {
                     singles.put(f[0], f);
             }
         }
-        return new HytaleTable(singles, zones, anomalies, items);
+        return new HytaleTable(singles, zones, anomalies, items, amounts);
     }
 
     private static Double num(String s) {
@@ -167,6 +174,11 @@ public final class HytaleTable {
 
     public Collection<Item> items() {
         return items.values();
+    }
+
+    /** How many of a material would craft all the gear of the lowest zone whose gear takes it, or null (1.1). */
+    public Long amount(String id) {
+        return amounts.get(id);
     }
 
     /** {@code over} or {@code under} for an item on the generated anomalies list, else null. */

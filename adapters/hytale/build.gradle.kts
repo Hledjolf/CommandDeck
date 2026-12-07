@@ -10,6 +10,7 @@ dependencies {
     "implementation"(project(":power"))
     "implementation"(project(":bonus"))
     "implementation"(project(":loot"))
+    "implementation"(project(":loader"))
     "implementation"(project(":core"))
     "implementation"(project(":window"))
     "implementation"(project(":jvm"))
@@ -29,8 +30,9 @@ tasks.named<ProcessResources>("processResources") {
 tasks.named<Jar>("jar") {
     archiveBaseName.set("CommandDeck")
     archiveVersion.set(rootProject.extra["jarVersion"] as String)
-    // The dev build record (build.json: version, commit, dirty, built), from the root build.
-    from(rootProject.tasks.named("buildRecord"))
+    // The dev build record (build.json: version, commit, dirty, built), from the root build. Not in a release: the task is
+    // skipped there, and the file its last dev build left would go in all the same (1.3.1 to 1.4.1 had one; HM-061, SC-047).
+    if (!(rootProject.extra["isReleaseBuild"] as Boolean)) from(rootProject.tasks.named("buildRecord"))
     destinationDirectory.set(rootProject.layout.buildDirectory.dir("mods"))
     from(project(":conditions").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":work").extensions.getByType<SourceSetContainer>()["main"].output)
@@ -38,6 +40,7 @@ tasks.named<Jar>("jar") {
     from(project(":power").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":bonus").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":loot").extensions.getByType<SourceSetContainer>()["main"].output)
+    from(project(":loader").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":core").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":window").extensions.getByType<SourceSetContainer>()["main"].output)
     from(project(":jvm").extensions.getByType<SourceSetContainer>()["main"].output)

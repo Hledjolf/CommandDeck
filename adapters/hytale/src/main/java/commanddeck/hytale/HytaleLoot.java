@@ -17,6 +17,8 @@ import com.hypixel.hytale.component.system.RefSystem;
 import com.hypixel.hytale.component.system.tick.EntityTickingSystem;
 import com.hypixel.hytale.logger.HytaleLogger;
 import com.hypixel.hytale.math.vector.Rotation3f;
+import com.hypixel.hytale.protocol.BlockPosition;
+import com.hypixel.hytale.server.core.blocktype.component.BlockPhysics;
 import com.hypixel.hytale.server.core.asset.type.attitude.Attitude;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockGathering;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
@@ -28,11 +30,14 @@ import com.hypixel.hytale.server.core.asset.type.item.config.container.DroplistI
 import com.hypixel.hytale.server.core.asset.type.item.config.container.ItemDropContainer;
 import com.hypixel.hytale.server.core.asset.type.item.config.container.MultipleItemDropContainer;
 import com.hypixel.hytale.server.core.asset.type.item.config.container.SingleItemDropContainer;
+import com.hypixel.hytale.server.core.entity.InteractionChain;
+import com.hypixel.hytale.server.core.entity.InteractionManager;
 import com.hypixel.hytale.server.core.entity.ItemUtils;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.event.events.ecs.BreakBlockEvent;
 import com.hypixel.hytale.server.core.event.events.ecs.DamageBlockEvent;
+import com.hypixel.hytale.server.core.modules.interaction.event.InteractionChainStartEvent;
 import com.hypixel.hytale.server.core.event.events.ecs.InteractivelyPickupItemEvent;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
@@ -44,6 +49,11 @@ import com.hypixel.hytale.server.core.modules.entity.damage.Damage;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathSystems;
 import com.hypixel.hytale.server.core.modules.entity.item.ItemComponent;
+import com.hypixel.hytale.server.core.modules.interaction.BlockHarvestUtils;
+import com.hypixel.hytale.server.core.modules.interaction.InteractionModule;
+import com.hypixel.hytale.server.core.modules.interaction.interaction.config.RootInteraction;
+import com.hypixel.hytale.server.core.modules.interaction.interaction.config.client.BreakBlockInteraction;
+import com.hypixel.hytale.server.core.modules.interaction.interaction.operation.Operation;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
@@ -61,6 +71,7 @@ import hledjolf.loot.api.ItemCount;
 import hledjolf.loot.api.Source;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,6 +86,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -94,6 +106,9 @@ import org.joml.Vector3i;
  *       Harvests to the hand come one stack at a time through {@link InteractivelyPickupItemEvent}: each is held
  *       back, and the result is given at the world's next task run. Physics drops and farming harvests can't name
  *       their block (CD-141): they stay vanilla.</li>
+ *   <li><b>A roll that gave nothing</b> adds no item entity to start from (KIA-009). By the world's next task run a break's
+ *       stacks are out: one that gave none, with its block gone, goes through the rules as an empty roll
+ *       ({@link #cameUpEmpty}). A mob's is told by the game's own "has dropped" mark ({@link MobDrops}).</li>
  *   <li><b>Mobs:</b> a system before the game's {@code NPCDamageSystems$DropDeathItems} notes each dead NPC (killer,
  *       role, list, carried items). The game spawns its drop in one batch at the corpse, one block up; those stacks,
  *       less what the NPC carried, are the drop. A dead player's own items are never touched (that system's query
@@ -131,6 +146,8 @@ final class HytaleLoot {
 
     /** True while CommandDeck spawns or gives a drop itself (on the world's thread), so its own stacks pass through. */
     private final ThreadLocal<Boolean> ours = ThreadLocal.withInitial(() -> false);
+    /** True once the game's items are loaded, so one that isn't there doesn't exist. */
+    private volatile boolean itemsIn;
 
     HytaleLoot(Library lib, hledjolf.power.api.Power power, Supplier<LootService.Settings> settings, BooleanSupplier deedsVanilla,
                HytaleEvents events, HytaleLogger log) {
@@ -151,6 +168,18 @@ final class HytaleLoot {
             }
 
             @Override
+            public Boolean itemExists(String itemId) {
+                if (!itemsIn) return null;
+                String game = gameItem(itemId);
+                return game != null && Item.getAssetMap().getAsset(game) != null;
+            }
+
+            @Override
+            public List<ItemCount> ownDrop(Source source) {
+                return HytaleLoot.ownDrop(source);
+            }
+
+            @Override
             public String settingName(String key) {
                 StringBuilder b = new StringBuilder();
                 for (String part : key.split("_")) if (!part.isEmpty()) b.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
@@ -163,7 +192,7 @@ final class HytaleLoot {
 
     // ---- core.loot_dropped ------------------------------------------------------------------------------------------
 
-    /** Whether anything hears {@code core.loot_dropped}: without, no drop builds the event or its fingerprint. */
+    /** Whether anything hears {@code core.loot_dropped}, asked for every drop: without, none builds the event or its fingerprint. */
     boolean watched() {
         return events != null && events.bus.heard(EventBus.LOOT_DROPPED);
     }
@@ -175,6 +204,10 @@ final class HytaleLoot {
         Map<String, Object> src = new LinkedHashMap<>();
         src.put("kind", source.kind().name().toLowerCase(java.util.Locale.ROOT));
         src.put("id", source.id());
+        if (source.kind() == Source.Kind.BLOCK) {
+            if (source.route() != null) src.put("route", source.route());
+            if (source.state() != null) src.put("state", source.state());
+        }
         p.put("source", src);
         if (out.list() != null) p.put("list", out.list());
         p.put("list_swapped", out.listSwapped());
@@ -220,9 +253,21 @@ final class HytaleLoot {
         }
         List<String> problems = service.replaceServerFiles(files);
         for (String p : problems) log.atWarning().log("[Loot] loot/%s", p);
+        itemsIn = true;
+        tellNames(true);
         zones.clear();
         long serverRules = service.ruleNames().stream().filter(n -> n.startsWith(LootService.SERVER + "/")).count();
         return lists + " drop lists, " + serverRules + " server loot rules from " + files.size() + " files";
+    }
+
+    private List<String> namesTold = List.of();
+
+    /** Logs what the rules name that isn't there: all of it, or only what wasn't told last time. */
+    synchronized void tellNames(boolean all) {
+        if (!itemsIn) return;
+        List<String> now = service.unknownNames();
+        for (String p : now) if (all || !namesTold.contains(p)) log.atWarning().log("[Loot] %s", p);
+        namesTold = now;
     }
 
     /** The server's bonus files ({@code bonus.md}: the {@code bonus} folder beside {@code loot}). Returns a line for the log. */
@@ -338,7 +383,7 @@ final class HytaleLoot {
 
     /**
      * The zone number at a block: from its environment's {@code zone_tag} entries ({@code hytale:Zone2=Caves}), else
-     * from a {@code ZoneN} in its id. Null when neither says (the check is then skipped).
+     * from a {@code ZoneN} in its id. Null when neither says (what the rules added is then held back; CD-D101).
      */
     Integer zone(String world, BlockPos pos) {
         if (world == null || pos == null) return null;
@@ -458,6 +503,210 @@ final class HytaleLoot {
 
     // ---- block breaks ---------------------------------------------------------------------------------------------
 
+    /** A route's own answer: the list it rolls, the item it names, and how many. */
+    private record Gather(String list, String item, int count) {
+        static Gather of(BlockGathering g, String route) {
+            if (g == null || route == null) return null;
+            switch (route) {
+                case "breaking": return g.getBreaking() == null ? null : new Gather(g.getBreaking().getDropListId(), g.getBreaking().getItemId(), g.getBreaking().getQuantity());
+                case "soft": return g.getSoft() == null ? null : new Gather(g.getSoft().getDropListId(), g.getSoft().getItemId(), 1);
+                case "harvest": return g.getHarvest() == null ? null : new Gather(g.getHarvest().getDropListId(), g.getHarvest().getItemId(), 1);
+                case "physics":
+                    if (g.getPhysics() != null) return new Gather(g.getPhysics().getDropListId(), g.getPhysics().getItemId(), 1);
+                    for (String r : List.of("breaking", "soft", "harvest")) {
+                        Gather x = of(g, r);
+                        if (x != null) return x;
+                    }
+                    return null;
+                default: return null;
+            }
+        }
+
+        String listId() {
+            return list == null || list.isBlank() ? null : NS + list;
+        }
+    }
+
+    /**
+     * What a block gives by a route besides a drop list, as {@code BlockHarvestUtils.getDrops} does it: with neither a list
+     * nor an item named, the block's own item (a placed block that drops itself is asked about the same way, with no list).
+     */
+    static List<ItemCount> ownDrop(Source source) {
+        if (source.kind() != Source.Kind.BLOCK || gameItem(source.id()) == null) return List.of();
+        BlockType type = BlockType.getAssetMap().getAsset(gameItem(source.id()));
+        String state = source.state() == null ? null : gameItem(source.state());
+        if (type != null && state != null && !state.equals("default")) {
+            BlockType s = type.getBlockForState(state);
+            if (s != null) type = s;
+        }
+        if (type == null) return List.of();
+        BlockGathering g = type.getGathering();
+        if (g == null) return List.of();
+        String list = source.list();
+        if (list != null && g.getToolData() != null) {
+            for (BlockGathering.BlockToolData t : g.getToolData().values()) {
+                if (t != null && t.getItemId() != null && list.equals(NS + t.getDropListId())) return List.of(new ItemCount(NS + t.getItemId(), 1));
+            }
+        }
+        Gather own = Gather.of(g, source.route() != null ? source.route() : g.isSoft() ? "soft" : "breaking");
+        if (own == null || own.count() <= 0) return List.of();
+        if (list != null) return own.item() != null && list.equals(own.listId()) ? List.of(new ItemCount(NS + own.item(), own.count())) : List.of();
+        String item = own.listId() == null ? own.item() : null;
+        if (item == null) item = type.getItem() == null ? null : type.getItem().getId();
+        return item == null ? List.of() : List.of(new ItemCount(NS + item, own.count()));
+    }
+
+    /** Who's breaking a block, read from the call the event came out of. */
+    private enum By {
+        /** Picked with F. */
+        HARVEST,
+        /** Hit until it broke: the game rolls its drop, or the tool's own. */
+        MINING,
+        /** Something was placed where it stood: the game drops its soft drop. */
+        REPLACED,
+        /** Anything else: removed in Creative, carried away (nothing is rolled), or broken by a mod. */
+        OTHER;
+
+        static By now() {
+            return WALKER.walk(s -> s.map(f -> switch (f.getMethodName()) {
+                case "performPickupByInteraction" -> HARVEST;
+                case "damageSingleBlock" -> MINING;
+                case "breakAndDropReplacedBlock" -> REPLACED;
+                default -> null;
+            }).filter(java.util.Objects::nonNull).findFirst().orElse(OTHER));
+        }
+    }
+
+    // A block can have a drop of its own for a tool (gravel for a pickaxe). Which tool is meant is named in the running
+    // interaction ("Tool" in its file), not in the item, and neither event carries it.
+    private static final Field TOOL_ID = declared(BreakBlockInteraction.class, "toolId");
+    private static final Field FORKS = declared(InteractionChain.class, "forkedChains");
+    private static final Field NEW_FORKS = declared(InteractionChain.class, "newForks");
+
+    /** An interaction that just started. The game runs its first step before it lists it with the entity's others. */
+    private record Started(Ref<EntityStore> by, InteractionChain chain) {}
+
+    /** The last one started on this thread, which is the thread its first step runs on. */
+    private static final ThreadLocal<Started> STARTED = new ThreadLocal<>();
+
+    final class Chains extends EntityEventSystem<EntityStore, InteractionChainStartEvent> {
+        Chains() {
+            super(InteractionChainStartEvent.class);
+        }
+
+        @Override
+        public Query<EntityStore> getQuery() {
+            return Query.any();
+        }
+
+        @Override
+        public void handle(int i, ArchetypeChunk<EntityStore> c, Store<EntityStore> s, CommandBuffer<EntityStore> b, InteractionChainStartEvent e) {
+            if (service.hasRules() || watched()) STARTED.set(new Started(c.getReferenceTo(i), e.getChain()));
+        }
+    }
+
+    private static Field declared(Class<?> c, String name) {
+        try {
+            Field f = c.getDeclaredField(name);
+            f.setAccessible(true);
+            return f;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** The block's own entry for the tool it's hit with: {@code known}, with no data for a tool it has none for; or not known. */
+    private record Tool(boolean known, BlockGathering.BlockToolData data) {
+        static final Tool NONE = new Tool(true, null);
+        static final Tool UNKNOWN = new Tool(false, null);
+    }
+
+    private static Tool tool(Store<EntityStore> store, Ref<EntityStore> ref, BlockGathering g, Vector3i pos, ItemStack held) {
+        Map<String, BlockGathering.BlockToolData> tools = g == null ? null : g.getToolData();
+        if (tools == null || tools.isEmpty()) return Tool.NONE;
+        if (WALKER.walk(s -> s.anyMatch(f -> f.getClassName().endsWith(".BreakBlockInteraction")))) {
+            Set<String> running = runningTools(store, ref, pos);
+            if (running.size() == 1) return new Tool(true, tools.get(running.iterator().next()));
+        }
+        // A mod's own call, or an interaction that can't be told: the game's tools are named for what they are.
+        if (ItemStack.isEmpty(held)) return Tool.NONE;
+        String id = held.getItemId().toLowerCase(java.util.Locale.ROOT);
+        for (String t : new TreeSet<>(tools.keySet())) {
+            if (!t.isBlank() && id.contains(t.toLowerCase(java.util.Locale.ROOT))) return new Tool(true, tools.get(t));
+        }
+        return Tool.UNKNOWN;
+    }
+
+    /** The tools the entity's running break interactions name ({@code ""}: none), those on this block alone when there are any. */
+    private static Set<String> runningTools(Store<EntityStore> store, Ref<EntityStore> ref, Vector3i pos) {
+        Set<String> here = new HashSet<>(), any = new HashSet<>();
+        InteractionManager m = store.getComponent(ref, InteractionModule.get().getInteractionManagerComponent());
+        if (m == null || TOOL_ID == null) return any;
+        Deque<InteractionChain> todo = new ArrayDeque<>(m.getChains().values());
+        Started now = STARTED.get();
+        if (now != null && now.by().equals(ref) && !todo.contains(now.chain())) todo.add(now.chain());
+        try {
+            while (!todo.isEmpty()) {
+                InteractionChain c = todo.pop();
+                if (FORKS != null && FORKS.get(c) instanceof Map<?, ?> forks) {
+                    for (Object f : forks.values()) if (f instanceof InteractionChain x) todo.add(x);
+                }
+                if (NEW_FORKS != null && NEW_FORKS.get(c) instanceof List<?> forks) {
+                    for (Object f : forks) if (f instanceof InteractionChain x) todo.add(x);
+                }
+                RootInteraction root = c.getRootInteraction();
+                int at = c.getOperationCounter();
+                if (root == null || at < 0 || at >= root.getOperationMax()) continue;
+                Operation op = root.getOperation(at);
+                for (int i = 0; i < 8 && op != null && op.getInnerOperation() != op; i++) op = op.getInnerOperation();
+                if (!(op instanceof BreakBlockInteraction)) continue;
+                String id = (String) TOOL_ID.get(op);
+                any.add(id == null ? "" : id);
+                BlockPosition t = c.getContext() == null ? null : c.getContext().getTargetBlock();
+                if (t != null && t.x == pos.x() && t.y == pos.y() && t.z == pos.z()) here.add(id == null ? "" : id);
+            }
+        } catch (IllegalAccessException e) {
+            return Set.of();
+        }
+        return here.isEmpty() ? any : here;
+    }
+
+    private static final Method SPEC_POWER = specPower();
+
+    private static Method specPower() {
+        try {
+            for (Method m : BlockHarvestUtils.class.getDeclaredMethods()) {
+                if (m.getName().equals("getSpecPowerDamageBlock") && m.getParameterCount() == 3) {
+                    m.setAccessible(true);
+                    return m;
+                }
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return null;
+    }
+
+    /** For a block with both drops (7 in 0.7.7): the game takes the breaking one when what's held can mine it, else the soft one. */
+    private static boolean mines(BlockType type, ItemStack held) {
+        BlockGathering g = type.getGathering();
+        if (g.getBreaking() == null) return false;
+        if (!g.isSoft()) return true;
+        Item item = ItemStack.isEmpty(held) ? null : held.getItem();
+        try {
+            return SPEC_POWER != null && SPEC_POWER.invoke(null, item, type, item == null ? null : item.getTool()) != null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Whether a player placed the block: the game marks it ("deco"), and some blocks then drop themselves. */
+    private static boolean placed(World w, Vector3i p) {
+        Ref<ChunkStore> sec = w.getChunkStore().getChunkSectionReferenceAtBlock(p.x(), p.y(), p.z());
+        BlockPhysics bp = sec == null || !sec.isValid() ? null : w.getChunkStore().getStore().getComponent(sec, BlockPhysics.getComponentType());
+        return bp != null && bp.isDeco(p.x(), p.y(), p.z());
+    }
+
     /** A block about to drop: noted from its event, for the stacks added at it in the same tick. */
     private static final class BlockBreak {
         final Store<EntityStore> store;
@@ -467,6 +716,8 @@ final class HytaleLoot {
         final String actor;
         final Source source;
         final boolean harvest;
+        /** Set once the game gave something for it. */
+        boolean dropped;
 
         BlockBreak(Store<EntityStore> store, long tick, Vector3i pos, Ref<EntityStore> actorRef, String actor, Source source, boolean harvest) {
             this.store = store;
@@ -482,37 +733,86 @@ final class HytaleLoot {
     /** Each world's breaks of this tick, newest last. Touched on that world's thread only. */
     private final Map<Store<EntityStore>, List<BlockBreak>> breaks = new ConcurrentHashMap<>();
 
-    private void noteBreak(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store, Vector3i target, BlockType type, ItemStack inHand,
-                           boolean tool) {
+    /** A block is breaking ({@code BreakBlockEvent}): what it's about to drop, by which route, from which list. */
+    private void noteBreak(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store, Vector3i target, BlockType type, ItemStack held) {
         if (target == null || type == null || !(service.hasRules() || watched())) return;
         Ref<EntityStore> ref = chunk.getReferenceTo(index);
-        String route;
-        String list;
-        boolean harvest = false;
+        World w = store.getExternalData().getWorld();
         BlockGathering g = type.getGathering();
-        if (tool) {
-            route = "tool";
-            list = null;
-        } else if (WALKER.walk(s -> s.anyMatch(f -> f.getMethodName().equals("performPickupByInteraction")))) {
-            route = "harvest";
-            harvest = true;
-            list = g == null || g.getHarvest() == null ? null : g.getHarvest().getDropListId();
-        } else if (g != null && g.isSoft()) {
-            route = "soft";
-            list = g.getSoft() == null ? null : g.getSoft().getDropListId();
-        } else {
-            route = "breaking";
-            list = g == null || g.getBreaking() == null ? null : g.getBreaking().getDropListId();
+        By by = By.now();
+        String route = switch (by) {
+            case HARVEST -> "harvest";
+            case REPLACED -> g != null && g.getSoft() != null ? "soft" : "breaking";
+            default -> g != null && g.isSoft() && !mines(type, held) ? "soft" : "breaking";
+        };
+        Gather own = by == By.REPLACED && route.equals("breaking") ? null : Gather.of(g, route);
+        String list = own == null ? null : own.listId();
+        if (g != null && (by == By.MINING || by == By.OTHER)) {
+            if (g.shouldUseDefaultDropWhenPlaced() && placed(w, target)) list = null;
+            Tool t = by == By.MINING ? tool(store, ref, g, target, held) : Tool.NONE;
+            if (t.data() != null) list = t.data().getDropListId() == null || t.data().getDropListId().isBlank() ? null : NS + t.data().getDropListId();
         }
+        BlockBreak b = note(store, ref, target, type, route, list, by == By.HARVEST);
+        if (b != null && by != By.OTHER) w.execute(() -> cameUpEmpty(b, null));
+    }
+
+    /**
+     * A block is hit ({@code DamageBlockEvent}): noted only when the tool may change its state instead of breaking it (a
+     * scraper on a log), which has no other event. The break itself is noted from its own.
+     */
+    private void noteTool(int index, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store, Vector3i target, BlockType type, ItemStack held) {
+        BlockGathering g = type == null ? null : type.getGathering();
+        if (target == null || g == null || g.getToolData() == null || g.getToolData().isEmpty() || !(service.hasRules() || watched())) return;
+        Ref<EntityStore> ref = chunk.getReferenceTo(index);
+        Tool t = tool(store, ref, g, target, held);
+        String list = null;
+        BlockType into = null;
+        if (t.known()) {
+            into = t.data() == null || t.data().getStateId() == null ? null : type.getBlockForState(t.data().getStateId());
+            if (into == null || into.getId().equals(type.getId())) return;
+            if (t.data().getDropListId() != null && !t.data().getDropListId().isBlank()) list = NS + t.data().getDropListId();
+        } else if (g.getToolData().values().stream().noneMatch(d -> d != null && d.getStateId() != null)) {
+            return;
+        }
+        BlockBreak b = note(store, ref, target, type, "tool", list, false);
+        if (b == null || into == null) return;
+        String[] changed = HytaleBlocks.names(BlockType.getAssetMap().getIndex(into.getId()));
+        store.getExternalData().getWorld().execute(() -> cameUpEmpty(b, changed));
+    }
+
+    /** Notes a break for this tick, or null when nothing is about it. */
+    private BlockBreak note(Store<EntityStore> store, Ref<EntityStore> ref, Vector3i target, BlockType type, String route, String list, boolean harvest) {
         String[] names = HytaleBlocks.names(BlockType.getAssetMap().getIndex(type.getId()));
-        String w = world(store);
-        BlockPos at = new BlockPos(target.x(), target.y(), target.z());
-        Source source = Source.block(names[0], route, list == null || list.isBlank() ? null : NS + list).withState(names[1]).at(w, at);
-        if (!service.mayApply(source) && !watched()) return;
+        Source source = Source.block(names[0], route, list).withState(names[1]).at(world(store), new BlockPos(target.x(), target.y(), target.z()));
+        if (!service.mayApply(source) && !watched()) return null;
         long tick = store.getExternalData().getWorld().getTick();
         List<BlockBreak> mine = breaks.computeIfAbsent(store, k -> new ArrayList<>());
         mine.removeIf(b -> b.tick != tick);
-        mine.add(new BlockBreak(store, tick, new Vector3i(target), ref, playerId(store, ref), source, harvest));
+        BlockBreak b = new BlockBreak(store, tick, new Vector3i(target), ref, playerId(store, ref), source, harvest);
+        mine.add(b);
+        return b;
+    }
+
+    /**
+     * At the world's next task run after a break: the game's stacks are out, whichever way they came. A break that gave none,
+     * and did happen (nothing cancelled it after we heard of it: the block is gone, or changed {@code into} what the tool
+     * makes of it), is a roll that came up empty. It goes through the rules like any other, so adds apply, and
+     * {@code core.loot_dropped} tells of it.
+     */
+    private void cameUpEmpty(BlockBreak b, String[] into) {
+        if (b.dropped) return;
+        try {
+            GameFacts.Block now = HytaleBlocks.blockAt(b.source.world(), b.pos.x(), b.pos.y(), b.pos.z());
+            if (now == null) return;
+            String id = into == null ? b.source.id() : into[0], state = into == null ? b.source.state() : into[1];
+            boolean is = now.id().equals(id) && java.util.Objects.equals(now.state(), state);
+            if (is == (into == null)) return;
+            b.dropped = true;
+            if (b.harvest) finishHarvest(new Harvest(b));
+            else finishGroup(b.store, new Group(b.source, b.actor, null, List.of(), new Vector3d(b.pos.x() + 0.5, b.pos.y(), b.pos.z() + 0.5)));
+        } catch (RuntimeException x) {
+            log.atWarning().withCause(x).log("[Loot] the rules failed on an empty drop from %s", b.source.id());
+        }
     }
 
     /**
@@ -567,7 +867,7 @@ final class HytaleLoot {
         @Override
         public void handle(int i, ArchetypeChunk<EntityStore> c, Store<EntityStore> s, CommandBuffer<EntityStore> b, BreakBlockEvent e) {
             try {
-                if (!e.isCancelled()) noteBreak(i, c, s, e.getTargetBlock(), e.getBlockType(), e.getItemInHand(), false);
+                if (!e.isCancelled()) noteBreak(i, c, s, e.getTargetBlock(), e.getBlockType(), e.getItemInHand());
             } catch (RuntimeException x) {
                 logOnce("a block break couldn't be noted: " + x);
             }
@@ -587,7 +887,7 @@ final class HytaleLoot {
         @Override
         public void handle(int i, ArchetypeChunk<EntityStore> c, Store<EntityStore> s, CommandBuffer<EntityStore> b, DamageBlockEvent e) {
             try {
-                if (!e.isCancelled()) noteBreak(i, c, s, e.getTargetBlock(), e.getBlockType(), e.getItemInHand(), true);
+                if (!e.isCancelled()) noteTool(i, c, s, e.getTargetBlock(), e.getBlockType(), e.getItemInHand());
             } catch (RuntimeException x) {
                 logOnce("a tool use on a block couldn't be noted: " + x);
             }
@@ -620,7 +920,7 @@ final class HytaleLoot {
 
         @Override
         public void handle(int i, ArchetypeChunk<EntityStore> c, Store<EntityStore> s, CommandBuffer<EntityStore> b, InteractivelyPickupItemEvent e) {
-            if (ours.get() || e.isCancelled()) return;
+            if (ours.get()) return;
             List<BlockBreak> mine = breaks.get(s);
             if (mine == null || mine.isEmpty()) return;
             try {
@@ -636,8 +936,10 @@ final class HytaleLoot {
                 boolean harvestPath = WALKER.walk(st -> st.anyMatch(f -> f.getMethodName().equals("performPickupByInteraction")));
                 boolean farming = WALKER.walk(st -> st.anyMatch(f -> f.getClassName().endsWith(".FarmingUtil")));
                 if (!harvestPath || farming) return;
+                found.dropped = true;
                 ItemStack stack = e.getItemStack();
-                if (ItemStack.isEmpty(stack)) return;
+                // Cancelled by another mod: the game rolled it, and they kept it from the player.
+                if (e.isCancelled() || ItemStack.isEmpty(stack)) return;
                 e.setCancelled(true);
                 BlockBreak br = found;
                 Harvest h = harvests.computeIfAbsent(br, k -> {
@@ -796,6 +1098,53 @@ final class HytaleLoot {
         }
     }
 
+    /** After the game dropped a dead NPC's items, before its corpse goes: one that gave nothing is a roll that came up empty. */
+    final class MobDrops extends EntityTickingSystem<EntityStore> {
+        private final Query<EntityStore> query = Query.and(NPCEntity.getComponentType(), DeathComponent.getComponentType(),
+            TransformComponent.getComponentType(), Query.not(Player.getComponentType()));
+        private final Set<Dependency<EntityStore>> deps = new HashSet<>();
+
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        MobDrops(Class<? extends ISystem<EntityStore>> dropDeathItems, Class<? extends ISystem<EntityStore>> corpseRemoval) {
+            if (dropDeathItems != null) deps.add(new SystemDependency(Order.AFTER, dropDeathItems));
+            if (corpseRemoval != null) deps.add(new SystemDependency(Order.BEFORE, corpseRemoval));
+        }
+
+        @Override
+        public Query<EntityStore> getQuery() {
+            return query;
+        }
+
+        @Override
+        public Set<Dependency<EntityStore>> getDependencies() {
+            return deps;
+        }
+
+        @Override
+        public boolean isParallel(int a, int b) {
+            return false;
+        }
+
+        @Override
+        public void tick(float dt, int i, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store, CommandBuffer<EntityStore> cb) {
+            if (deaths.isEmpty()) return;
+            Ref<EntityStore> ref = chunk.getReferenceTo(i);
+            MobDeath d = deaths.get(ref);
+            NPCEntity npc = d == null ? null : chunk.getComponent(i, NPCEntity.getComponentType());
+            if (npc == null || npc.getRole() == null || !npc.getRole().hasDroppedDeathItems()) return;
+            deaths.remove(ref);
+            if (d.skip || d.claimed || d.corpse == null) return;
+            Group g = new Group(d.source, d.actor, d.target, List.of(), new Vector3d(d.corpse.x, d.corpse.y + 1, d.corpse.z));
+            cb.run(s -> {
+                try {
+                    finishGroup(s, g);
+                } catch (RuntimeException x) {
+                    log.atWarning().withCause(x).log("[Loot] the rules failed on an empty drop from %s", g.source.id());
+                }
+            });
+        }
+    }
+
     /** The dead NPC whose drop lands where a stack was spawned (the game drops one block above the corpse), or null. */
     private MobDeath deathAt(Store<EntityStore> store, Vector3d p) {
         if (deaths.isEmpty()) return null;
@@ -870,6 +1219,7 @@ final class HytaleLoot {
                     if (b == null) return;
                     // Only what the break itself drops: physics drops can't name their block and stay vanilla.
                     if (!minedDrop()) return;
+                    b.dropped = true;
                     key = b;
                     g = mine == null ? null : mine.get(key);
                     if (g == null) g = new Group(b.source, b.actor, null, List.of(), new Vector3d(p));
@@ -1164,8 +1514,11 @@ final class HytaleLoot {
         es.registerSystem(new Items());
         es.registerSystem(new Breaks());
         es.registerSystem(new ToolUses());
+        es.registerSystem(new Chains());
         es.registerSystem(new Pickups());
-        es.registerSystem(new MobDeaths(systemClass("com.hypixel.hytale.server.npc.systems.NPCDamageSystems$DropDeathItems")));
+        Class<? extends ISystem<EntityStore>> drops = systemClass("com.hypixel.hytale.server.npc.systems.NPCDamageSystems$DropDeathItems");
+        es.registerSystem(new MobDeaths(drops));
+        if (drops != null) es.registerSystem(new MobDrops(drops, systemClass("com.hypixel.hytale.server.core.modules.entity.damage.DeathSystems$CorpseRemoval")));
         es.registerSystem(new KillDeeds());
         Class<? extends ISystem<ChunkStore>> stash = systemClass("com.hypixel.hytale.builtin.adventure.stash.StashPlugin$StashSystem");
         if (stash == null) log.atWarning().log("[Loot] The stash system isn't there; containers are filled without the rules");

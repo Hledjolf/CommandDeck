@@ -23,21 +23,27 @@ import java.util.function.Function;
 
 /**
  * One drop through the rules, in the fixed order: the list swap, the roll, adds, item swaps, gates, scale (quantity,
- * then extra rolls, each repeating the roll, adds, swaps and gates), and the power check on what the rules added.
- * Also the odds of a source, by the same matching. Used once, on one thread.
+ * then extra rolls, each repeating the roll, adds, swaps and gates), and the power check on what the rules added, and on
+ * everything a mod's own list gave. Also the odds of a source, by the same matching. Used once, on one thread.
  */
 final class Applier {
     /** The {@code item_tag} seed whose items are never scaled (conditions 1.3). */
     static final String UNIQUE_DROP = hledjolf.conditions.Library.UNIQUE_DROP;
 
-    private enum Origin { ROLLED, ADDED, SWAPPED, EXTRA_ROLL }
+    private enum Origin {
+        /** What the game rolled, or would have. */
+        ROLLED,
+        /** From a list a mod registered, rolled for a mod: none of it is the game's. */
+        MOD_LIST,
+        ADDED, SWAPPED, EXTRA_ROLL
+    }
 
     /** A stack on its way through: where it came from, and what the rules did to it. */
     private static final class Stack {
         final String item;
         long count;
         final Origin origin;
-        /** The rule that added or swapped it in, or made its extra roll. */
+        /** The rule that added or swapped it in, or made its extra roll; the list's id for {@link Origin#MOD_LIST}. */
         final String rule;
         boolean unique;
         /** Copies a quantity scale added to a rolled stack, and the rule named for them. */
@@ -191,6 +197,15 @@ final class Applier {
         return sources(r) && when(r) == Answer.TRUE;
     }
 
+    /**
+     * Whether an add or a swap names an item or a list that isn't there: it then does nothing, so a misspelt swap leaves
+     * the drop it would have replaced ({@link LootService#unknownNames} told of it at start).
+     */
+    private boolean broken(Rule r) {
+        String item = r.item != null ? r.item : r.toItem, list = r.list != null ? r.list : r.toList;
+        return (item != null && svc.noSuchItem(item)) || (list != null && !s.lists().containsKey(list));
+    }
+
     /** Whether a rule's {@code items} take in an item (every item when it has none). */
     private boolean items(Rule r, String item) {
         if (!r.hasItems) return true;
@@ -207,7 +222,7 @@ final class Applier {
     private Rule listSwap(List<String> overruled) {
         Rule winner = null;
         for (Rule r : s.listSwaps()) {
-            if (!applies(r)) continue;
+            if (!applies(r) || broken(r)) continue;
             if (winner == null) winner = r;
             else overruled.add(r.key);
         }
@@ -296,7 +311,8 @@ final class Applier {
         } else if (drop.rolled() != null) {
             for (ItemCount ic : drop.rolled()) stacks.add(new Stack(ic.item(), ic.count(), Origin.ROLLED, null, false));
         } else if (rollList != null) {
-            for (ItemCount ic : rolled(rollList)) stacks.add(new Stack(ic.item(), ic.count(), Origin.ROLLED, null, false));
+            boolean mods = src.kind() == Source.Kind.LIST && s.listOwners().containsKey(rollList);
+            for (ItemCount ic : rolled(rollList)) stacks.add(new Stack(ic.item(), ic.count(), mods ? Origin.MOD_LIST : Origin.ROLLED, mods ? rollList : null, false));
         }
         // 3 to 5: adds, item swaps, gates.
         stacks = stages(stacks, false);
@@ -352,8 +368,9 @@ final class Applier {
                 stacks.addAll(extra);
             }
         }
-        // 7: the power check on what the rules added.
-        List<LootService.Withheld> withheld = powerCheck(stacks);
+        // 7: the power check on what the rules added, less what isn't an item here (from a list a rule rolled).
+        List<LootService.Withheld> withheld = noSuchItems(stacks);
+        withheld.addAll(powerCheck(stacks));
         List<ItemCount> out = new ArrayList<>();
         for (Stack st : stacks) if (st.count > 0) out.add(new ItemCount(st.item, st.count));
         String fp = null;
@@ -387,7 +404,7 @@ final class Applier {
         for (Rule r : s.adds()) {
             if (extraRoll && r.unique) continue;
             if (!applies(r)) continue;
-            if (r.chance <= 0) continue;
+            if (r.chance <= 0 || broken(r)) continue;
             if (r.chance < 1 && !(next() < r.chance)) continue;
             if (r.item != null) {
                 long c = DropList.uniform(r.countMin, r.countMax, random);
@@ -397,7 +414,7 @@ final class Applier {
             }
         }
         for (Rule r : s.itemSwaps()) {
-            if (!applies(r)) continue;
+            if (!applies(r) || broken(r)) continue;
             List<Stack> next = new ArrayList<>();
             for (Stack st : stacks) {
                 if (!items(r, st.item)) {
@@ -448,11 +465,30 @@ final class Applier {
         return r.has(Rating.EFFECT) && alone.overBy() <= 0;
     }
 
+    /** Takes out what the rules brought in that the game doesn't have, so it neither fails the bundle nor is told of as dropped. */
+    private List<LootService.Withheld> noSuchItems(List<Stack> stacks) {
+        List<LootService.Withheld> out = new ArrayList<>();
+        for (Stack st : stacks) {
+            if (st.origin == Origin.ROLLED || st.count <= 0 || !svc.noSuchItem(st.item)) continue;
+            out.add(new LootService.Withheld(st.rule, st.item, st.count, 0, LootService.Why.NO_SUCH_ITEM));
+            svc.logOnce("loot: " + (st.origin == Origin.MOD_LIST ? "the drop list " : "") + st.rule + " rolled " + st.item
+                + ", which isn't an item here: it drops nothing");
+            st.count = 0;
+        }
+        return out;
+    }
+
+    /** Whether the game shows an item is good for nothing: never withheld, wherever it drops ({@code power.md}, rule 4). */
+    private boolean cosmetic(String item) {
+        Rating r = svc.power.rateItem(svc.host.powerItemId(item), 1);
+        return r != null && r.has(Rating.COSMETIC);
+    }
+
     /**
-     * The extras (added or swapped-in stacks, extra rolls, and the copies a quantity scale made) checked as one bundle
-     * against the drop's zone, band Hard. Without the operator's opt-in, the extras that fail are withheld: those
-     * that fail alone, or all of them when only the bundle fails. Items the operator approved pass, and aren't in the
-     * bundle. Skipped when there's no power ratings or no zone.
+     * The extras (added or swapped-in stacks, extra rolls, the copies a quantity scale made, and everything a mod's own list
+     * gave) checked as one bundle against the drop's zone, band Hard. Without the operator's opt-in, the extras that fail are
+     * withheld: those that fail alone, or all of them when only the bundle fails, or when nobody can tell the zone (CD-D101).
+     * Cosmetic items and those the operator approved pass, and aren't in the bundle. Skipped when there's no power ratings.
      */
     private List<LootService.Withheld> powerCheck(List<Stack> stacks) {
         List<LootService.Withheld> withheld = new ArrayList<>();
@@ -460,27 +496,26 @@ final class Applier {
         Map<String, Long> bundle = new LinkedHashMap<>();
         for (Stack st : stacks) {
             long n = st.origin == Origin.ROLLED ? st.extraCopies : st.count;
-            if (n > 0 && !approved(st.item)) bundle.merge(st.item, n, Long::sum);
+            if (n > 0 && !approved(st.item) && !cosmetic(st.item)) bundle.merge(st.item, n, Long::sum);
         }
-        if (bundle.isEmpty()) return withheld;
+        if (bundle.isEmpty() || settings.powerOptIn()) return withheld;
         Integer zone = svc.host.zoneAt(world, pos);
-        if (zone == null) {
-            svc.logOnce("loot: no zone known at a drop in " + world + "; its extras aren't power checked");
-            return withheld;
-        }
-        if (settings.powerOptIn()) return withheld;
-        Budget budget = Budget.of(zone, Budget.Band.HARD);
-        Verdict all = svc.power.check(powerBundle(bundle), budget, false);
-        if (all.within()) return withheld;
         Map<String, Double> failing = new LinkedHashMap<>();
         Set<String> unratable = new HashSet<>();
-        for (Map.Entry<String, Long> e : bundle.entrySet()) {
-            Verdict v = svc.power.check(powerBundle(Map.of(e.getKey(), e.getValue())), budget, false);
-            if (v.within()) continue;
-            failing.put(e.getKey(), v.overBy());
-            if (unratable(e.getKey(), e.getValue(), v)) unratable.add(e.getKey());
+        if (zone == null) {
+            for (String item : bundle.keySet()) failing.put(item, 0.0);
+        } else {
+            Budget budget = Budget.of(zone, Budget.Band.HARD);
+            Verdict all = svc.power.check(powerBundle(bundle), budget, false);
+            if (all.within()) return withheld;
+            for (Map.Entry<String, Long> e : bundle.entrySet()) {
+                Verdict v = svc.power.check(powerBundle(Map.of(e.getKey(), e.getValue())), budget, false);
+                if (v.within()) continue;
+                failing.put(e.getKey(), v.overBy());
+                if (unratable(e.getKey(), e.getValue(), v)) unratable.add(e.getKey());
+            }
+            if (failing.isEmpty()) for (String item : bundle.keySet()) failing.put(item, all.overBy());
         }
-        if (failing.isEmpty()) for (String item : bundle.keySet()) failing.put(item, all.overBy());
         Set<String> reported = new LinkedHashSet<>();
         for (Stack st : stacks) {
             if (!failing.containsKey(st.item) || approved(st.item)) continue;
@@ -499,16 +534,25 @@ final class Applier {
             if (n <= 0) continue;
             boolean unr = unratable.contains(st.item);
             double over = unr ? 0 : failing.get(st.item);
-            withheld.add(new LootService.Withheld(rule, st.item, n, over, unr));
+            withheld.add(new LootService.Withheld(rule, st.item, n, over, zone == null ? LootService.Why.UNKNOWN_ZONE
+                : unr ? LootService.Why.UNRATABLE : LootService.Why.OVER_BUDGET));
             if (reported.add(rule + "|" + st.item)) {
-                String owner = rule.substring(0, rule.lastIndexOf('/'));
-                if (unr) {
+                boolean list = st.origin == Origin.MOD_LIST;
+                String owner = list ? s.listOwners().get(rule) : rule.substring(0, rule.lastIndexOf('/'));
+                String by = list ? "the drop list " + rule : rule;
+                if (zone == null) {
+                    svc.logOnce("zone|" + rule + "|" + st.item, String.format(java.util.Locale.ROOT,
+                        "loot: %s (owner %s) withheld %s: nobody can tell the zone %s, so its strength can't be checked; to let it drop, add it to %s, or set %s",
+                        by, owner, st.item, world == null || pos == null ? "of a roll without a place" : "at " + pos.x() + " " + pos.y() + " " + pos.z() + " in " + world,
+                        svc.host.settingName("loot_approved_items"), svc.host.settingName("loot_power_opt_in")));
+                } else if (unr) {
                     svc.logOnce(String.format(java.util.Locale.ROOT,
                         "loot: %s (owner %s) withheld %s: unratable (the power scale can't rate it); to let it drop, add it to %s, or set %s",
-                        rule, owner, st.item, svc.host.settingName("loot_approved_items"), svc.host.settingName("loot_power_opt_in")));
+                        by, owner, st.item, svc.host.settingName("loot_approved_items"), svc.host.settingName("loot_power_opt_in")));
                 } else {
-                    svc.logOnce(String.format(java.util.Locale.ROOT, "loot: %s (owner %s) withheld %s: over zone %d's Hard band by %.0f points",
-                        rule, owner, st.item, zone, over));
+                    // How far over it is differs with the amount, so once for the item, not once for every number.
+                    svc.logOnce("over|" + rule + "|" + st.item + "|" + zone, String.format(java.util.Locale.ROOT,
+                        "loot: %s (owner %s) withheld %s: over zone %d's Hard band by %.0f points", by, owner, st.item, zone, over));
                 }
             }
         }
@@ -646,6 +690,15 @@ final class Applier {
 
     private Map<String, Est> base(String list, Rule swap) {
         Map<String, Est> out = new LinkedHashMap<>();
+        // What the source gives besides a list (a plain block's own item) comes with its own drop, not with a swapped-in one.
+        if (swap == null && svc.host != null) {
+            for (ItemCount ic : svc.host.ownDrop(src)) {
+                Est e = new Est();
+                e.q = 0;
+                e.mean = e.lo = e.hi = ic.count();
+                out.computeIfAbsent(ic.item(), k -> new Est()).plus(1, e);
+            }
+        }
         if (list == null) return out;
         DropList.odds(list, lists).forEach((item, st) -> {
             Est e = Est.of(st);
@@ -653,7 +706,8 @@ final class Applier {
                 e.touched(swap.key);
                 e.unique = swap.unique;
             }
-            out.put(item, e);
+            if (out.containsKey(item)) out.get(item).plus(1, e);
+            else out.put(item, e);
         });
         return out;
     }
@@ -672,7 +726,7 @@ final class Applier {
     private void stagesOdds(Map<String, Est> items, boolean extraRoll) {
         for (Rule r : s.adds()) {
             if (extraRoll && r.unique) continue;
-            if (!applies(r) || r.chance <= 0) continue;
+            if (!applies(r) || r.chance <= 0 || broken(r)) continue;
             Map<String, Est> part;
             if (r.item != null) {
                 Est e = Est.of(DropList.uniformStat(r.countMin, r.countMax));
@@ -686,7 +740,7 @@ final class Applier {
             part.forEach((item, a) -> items.computeIfAbsent(item, k -> new Est()).plus(r.chance, a));
         }
         for (Rule r : s.itemSwaps()) {
-            if (!applies(r)) continue;
+            if (!applies(r) || broken(r)) continue;
             for (String x : new ArrayList<>(items.keySet())) {
                 Est from = items.get(x);
                 if (from.gated || !items(r, x)) continue;

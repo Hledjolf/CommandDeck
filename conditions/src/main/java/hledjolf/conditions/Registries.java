@@ -17,6 +17,8 @@ public final class Registries {
     /** registry → id → source → categories. Changed only under the lock, then published as {@link #view}. */
     private final Map<String, Map<String, Map<String, Set<String>>>> bySource = new HashMap<>();
     private volatile View view = new View(Map.of(), Map.of());
+    /** How often each registry's entries were changed. */
+    private final Map<String, Long> changes = new HashMap<>();
 
     /** registry → id → combined categories; and registry → every id or category that some entry lists. */
     private record View(Map<String, Map<String, Set<String>>> entries, Map<String, Set<String>> listed) {}
@@ -24,14 +26,17 @@ public final class Registries {
     synchronized void add(String registry, List<RegistryEntry> entries, String source) {
         Map<String, Map<String, Set<String>>> reg = bySource.computeIfAbsent(registry, k -> new HashMap<>());
         for (RegistryEntry e : entries) reg.computeIfAbsent(e.id(), k -> new HashMap<>()).computeIfAbsent(source, k -> new HashSet<>()).addAll(e.memberOf());
+        changes.merge(registry, 1L, Long::sum);
         publish();
     }
 
     synchronized void replaceSource(String source, Map<String, List<RegistryEntry>> byRegistry) {
-        for (Map<String, Map<String, Set<String>>> reg : bySource.values()) {
-            reg.values().forEach(sources -> sources.remove(source));
+        Set<String> changed = new HashSet<>(byRegistry.keySet());
+        bySource.forEach((registry, reg) -> {
+            for (Map<String, Set<String>> sources : reg.values()) if (sources.remove(source) != null) changed.add(registry);
             reg.values().removeIf(Map::isEmpty);
-        }
+        });
+        for (String registry : changed) changes.merge(registry, 1L, Long::sum);
         byRegistry.forEach((registry, entries) -> {
             Map<String, Map<String, Set<String>>> reg = bySource.computeIfAbsent(registry, k -> new HashMap<>());
             for (RegistryEntry e : entries) reg.computeIfAbsent(e.id(), k -> new HashMap<>()).computeIfAbsent(source, k -> new HashSet<>()).addAll(e.memberOf());
@@ -78,6 +83,13 @@ public final class Registries {
         if (id.equals(wanted)) return true;
         Set<String> cats = categories(registry, id);
         return cats == null ? null : cats.contains(wanted);
+    }
+
+    /** How often any of these registries' entries have changed: a number that only goes up, for what's worked out from them. */
+    public synchronized long changes(String... registries) {
+        long n = 0;
+        for (String r : registries) n += changes.getOrDefault(r, 0L);
+        return n;
     }
 
     /** How many entries a registry has (for the log). */

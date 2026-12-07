@@ -17,6 +17,15 @@ final class HytalePower implements PowerService.Host {
         this.facts = facts;
     }
 
+    /** The asset pack an installed item comes from ({@code Hytale:Hytale} for the game's, a mod's id for a mod's), or null. */
+    static String pack(String itemId) {
+        try {
+            return Item.getAssetMap().getAsset(itemId) == null ? null : Item.getAssetMap().getAssetPack(itemId);
+        } catch (RuntimeException e) {
+            return null; // the assets aren't loaded yet
+        }
+    }
+
     @Override
     public boolean itemExists(String itemId) {
         try {

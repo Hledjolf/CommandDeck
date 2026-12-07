@@ -4,12 +4,12 @@ plugins { base }
 
 // The dev build is <releaseVersion>+dev.<count>; `gradlew release` builds <releaseVersion> itself (see "release"
 // below).
-val releaseVersion = "1.4.1"
+val releaseVersion = "1.4.2"
 
 // ---- Dev build version (MOD-FOLDER-STANDARD.md 1.28, "Dev builds"). Copy this block into another mod's
 // build.gradle.kts as it is, from CommandDeck's build.gradle.kts; set releaseVersion above it, and put the
 // "Ready builds" block (further down) after the mod's jar task. Then add buildRecord's output to the jar (here:
-// adapters/hytale/build.gradle.kts, `from(rootProject.tasks.named("buildRecord"))`).
+// adapters/hytale/build.gradle.kts, `from(rootProject.tasks.named("buildRecord"))`, only when it isn't a release build).
 // An unreleased build is <releaseVersion>+dev.<commit count>, worked out from git when the build runs; nothing is
 // stored. The commit, whether it's dirty, and the build time go in build.json inside the jar. Outside a git
 // checkout the version is <releaseVersion>+dev.
@@ -113,8 +113,8 @@ val checkAdapterBoundary = tasks.register("checkAdapterBoundary") {
 val checkNoPrivateRefs = tasks.register("checkNoPrivateRefs") {
     group = "verification"
     description = "Fails if a published file names the private specs, tools or design notes."
-    val roots = listOf("conditions/src/main", "work/src/main", "events/src/main", "power/src/main", "bonus/src/main", "loot/src/main", "core/src/main", "window/src/main", "jvm/src/main", "adapters/hytale/src/main", "adapters/necesse/src/main", "gradle", "template")
-    val singles = listOf("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "conditions/build.gradle.kts", "work/build.gradle.kts", "events/build.gradle.kts", "power/build.gradle.kts", "bonus/build.gradle.kts", "loot/build.gradle.kts", "core/build.gradle.kts",
+    val roots = listOf("conditions/src/main", "work/src/main", "events/src/main", "power/src/main", "bonus/src/main", "loot/src/main", "loader/src/main", "core/src/main", "window/src/main", "jvm/src/main", "adapters/hytale/src/main", "adapters/necesse/src/main", "gradle", "template")
+    val singles = listOf("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "conditions/build.gradle.kts", "work/build.gradle.kts", "events/build.gradle.kts", "power/build.gradle.kts", "bonus/build.gradle.kts", "loot/build.gradle.kts", "loader/build.gradle.kts", "core/build.gradle.kts",
         "window/build.gradle.kts", "jvm/build.gradle.kts", "adapters/hytale/build.gradle.kts", "adapters/necesse/build.gradle.kts", ".gitignore", ".gitattributes", "LICENSE", "CHANGELOG.md", "README.md")
     doLast {
         val words = listOf("spe" + "cs/", "spe" + "cs ", "spe" + "c:", "SPEC" + "-", "Q-" + "0", "confor" + "mance", "pro" + "be",
@@ -124,8 +124,16 @@ val checkNoPrivateRefs = tasks.register("checkNoPrivateRefs") {
         val textExt = setOf("java", "json", "md", "txt", "kts", "properties", "ui", "")
         val files = singles.map { File(projectDir, it) }.filter { it.isFile && it.name != ".gitignore" } +
             roots.flatMap { r -> File(projectDir, r).walkTopDown().filter { it.isFile && it.extension.lowercase() in textExt }.toList() }
+        // What tools/export-public.sh refuses, so a release candidate can't pass what its public export won't: the
+        // author's name (published text never names him), local paths, the private folders' names, email addresses.
+        val refused = listOf(
+            Regex("\\b" + "ji" + "m" + "\\b", RegexOption.IGNORE_CASE),
+            Regex("D" + ":[\\\\/](Tools|GitHubRepos)|C" + ":[\\\\/]Users[\\\\/]", RegexOption.IGNORE_CASE),
+            Regex("CLAUDE" + "\\.md|com" + "ms[\\\\/]|UtilityMod" + "Ecosystem|Playtest" + "Gamified"),
+            Regex("[A-Za-z0-9._%+-]+" + "@" + "(?!users\\.noreply\\.github\\.com)[A-Za-z0-9-]+\\.[A-Za-z]{2,}"))
         val hits = files.flatMap { f ->
-            f.readLines(Charsets.UTF_8).withIndex().filter { (_, l) -> words.any { l.contains(it, ignoreCase = true) } }
+            f.readLines(Charsets.UTF_8).withIndex()
+                .filter { (_, l) -> words.any { l.contains(it, ignoreCase = true) } || refused.any { it.containsMatchIn(l) } }
                 .map { (i, l) -> " - ${f.relativeTo(projectDir).invariantSeparatorsPath}:${i + 1}: ${l.trim()}" }
         }
         if (hits.isNotEmpty()) throw GradleException("Published files name private material:\n" + hits.joinToString("\n"))
@@ -134,7 +142,7 @@ val checkNoPrivateRefs = tasks.register("checkNoPrivateRefs") {
 
 // ---------------------------------------------------------------------------------------------------------
 // checkJarContents: the plugin jar holds only CommandDeck's own classes, the manifest, the window's .ui
-// documents, the settings sidecar, and the shared libraries (hledjolf.conditions, hledjolf.work, hledjolf.power, hledjolf.loot, hledjolf.bonus).
+// documents, the settings sidecar, and the shared libraries (hledjolf.conditions, hledjolf.work, hledjolf.power, hledjolf.loot, hledjolf.bonus, hledjolf.loader).
 // No Hytale classes, no sources, no test or fixture classes.
 // ---------------------------------------------------------------------------------------------------------
 val hytaleJar = project(":adapters:hytale").tasks.named<Jar>("jar")
@@ -144,7 +152,7 @@ val checkJarContents = tasks.register("checkJarContents") {
     dependsOn(hytaleJar)
     val jarFile = hytaleJar.flatMap { it.archiveFile }
     doLast {
-        val allowed = Regex("""META-INF/.*|manifest\.json|LICENSE|commanddeck/(api|command|deck|json|macro|run|window|jvm|hytale|hytale/window)/[A-Za-z0-9_$]+\.class|hledjolf/conditions/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/work/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/events/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/events/deed\.schema\.json|hledjolf/power/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/loot/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/bonus/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/conditions/shared-types\.json|hledjolf/power/hytale\.txt|commanddeck/commands\.json|Common/UI/Custom/CommandDeck/[A-Za-z]+\.ui|Settings/Hledjolf_CommandDeck\.settings\.json|build\.json""")
+        val allowed = Regex("""META-INF/.*|manifest\.json|LICENSE|commanddeck/(api|command|deck|json|macro|run|window|jvm|hytale|hytale/window)/[A-Za-z0-9_$]+\.class|hledjolf/conditions/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/work/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/events/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/events/deed\.schema\.json|hledjolf/power/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/loot/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/bonus/(api/)?[A-Za-z0-9_$]+\.class|hledjolf/loader/((api|hytale)/)?[A-Za-z0-9_$]+\.class|hledjolf/conditions/shared-types\.json|hledjolf/power/hytale\.txt|commanddeck/commands\.json|Common/UI/Custom/CommandDeck/[A-Za-z]+\.ui|Settings/Hledjolf_CommandDeck\.settings\.json|build\.json""")
         val names = java.util.zip.ZipFile(jarFile.get().asFile).use { zf ->
             zf.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toList()
         }
@@ -154,7 +162,7 @@ val checkJarContents = tasks.register("checkJarContents") {
         if (bad.isNotEmpty()) throw GradleException("Unexpected files in the jar:\n" + bad.joinToString("\n") { " - $it" })
         val required = listOf("manifest.json", "commanddeck/hytale/CommandDeckPlugin.class", "commanddeck/api/Deck.class",
             "commanddeck/deck/DeckService.class", "hledjolf/conditions/api/Conditions.class", "hledjolf/work/api/Work.class", "hledjolf/events/api/Events.class",
-            "hledjolf/power/api/Power.class", "hledjolf/loot/api/Loot.class", "hledjolf/bonus/api/Bonuses.class", "hledjolf/power/hytale.txt", "hledjolf/conditions/shared-types.json")
+            "hledjolf/power/api/Power.class", "hledjolf/loot/api/Loot.class", "hledjolf/bonus/api/Bonuses.class", "hledjolf/loader/api/Loader.class", "hledjolf/loader/hytale/ContentId.class", "hledjolf/power/hytale.txt", "hledjolf/conditions/shared-types.json")
         required.filter { it !in names }.forEach { throw GradleException("The jar is missing $it") }
     }
 }
@@ -194,18 +202,18 @@ val checkReleaseJar = tasks.register("checkReleaseJar") {
         java.util.zip.ZipFile(jarFile.get().asFile).use { zf ->
             val names = zf.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toList()
             if ("LICENSE" !in names) throw GradleException("The release jar has no LICENSE")
-            val extra = names.filter { it.startsWith("playtest/") || it.startsWith("fixture") }
+            val extra = names.filter { it.startsWith("playtest/") || it.startsWith("fixture") || it == "build.json" }
             if (extra.isNotEmpty()) throw GradleException("The release jar has development files:\n" + extra.joinToString("\n") { " - $it" })
             val manifest = zf.getInputStream(zf.getEntry("manifest.json")).readBytes().toString(Charsets.UTF_8)
             if (!Regex(""""Version"\s*:\s*"${Regex.escape(expected)}"""").containsMatchIn(manifest)) {
                 throw GradleException("manifest.json does not say Version $expected")
             }
             val coreDirs = listOf("commanddeck/api/", "commanddeck/command/", "commanddeck/deck/", "commanddeck/json/",
-                "commanddeck/macro/", "commanddeck/run/", "commanddeck/window/", "commanddeck/jvm/", "hledjolf/conditions/", "hledjolf/work/", "hledjolf/events/", "hledjolf/power/", "hledjolf/loot/", "hledjolf/bonus/")
+                "commanddeck/macro/", "commanddeck/run/", "commanddeck/window/", "commanddeck/jvm/", "hledjolf/conditions/", "hledjolf/work/", "hledjolf/events/", "hledjolf/power/", "hledjolf/loot/", "hledjolf/bonus/", "hledjolf/loader/")
             names.filter { it.endsWith(".class") }.forEach { n ->
                 val b = zf.getInputStream(zf.getEntry(n)).use { it.readNBytes(8) }
                 val major = ((b[6].toInt() and 0xff) shl 8) or (b[7].toInt() and 0xff)
-                val want = if (coreDirs.any { n.startsWith(it) }) 61 else 69
+                val want = if (coreDirs.any { n.startsWith(it) } && !n.startsWith("hledjolf/loader/hytale/")) 61 else 69
                 if (major != want) throw GradleException("$n is class file version $major, expected $want")
             }
         }
@@ -257,9 +265,9 @@ val releaseRecords = tasks.register("releaseRecords") {
   "changelog": "CHANGES.md",
   "implements": {"commanddeck.integration": "1.2", "commanddeck.sidecar": "1.1", "commanddeck.macro": "1.2",
                  "commanddeck.conditions": "1.2", "commanddeck.conditions-api": "1.2",
-                 "commanddeck.work": "1.1", "commanddeck.power": "1.0",
-                 "commanddeck.blocks": "1.0", "commanddeck.events": "1.0", "commanddeck.deed": "1.0",
-                 "commanddeck.loot": "1.0", "commanddeck.bonus": "1.0"},
+                 "commanddeck.work": "1.1", "commanddeck.power": "1.1",
+                 "commanddeck.blocks": "1.0", "commanddeck.events": "1.1", "commanddeck.deed": "1.0",
+                 "commanddeck.loot": "1.1", "commanddeck.bonus": "1.0", "commanddeck.loader": "1.0"},
   "artifacts": {
     "github": [${q(jar.name)}, ${q(zip.name)}],
     "curseforge": ${q(jar.name)},
@@ -373,6 +381,8 @@ val markReady = tasks.register("markReady") {
 }
 tasks.named("check") { finalizedBy(markReady) }
 // ---- end of the ready builds block
+
+// The window files' check (checkUi) is in the private dev.gradle.kts: it runs a checker the public copy doesn't have.
 gradle.projectsEvaluated {
     markReady.configure {
         mustRunAfter(allprojects.flatMap { it.tasks.withType<Test>().toList() })

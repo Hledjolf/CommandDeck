@@ -191,6 +191,19 @@ public final class DropList {
         }
     }
 
+    /** Every item a list names itself, in order (not those of the lists it rolls). */
+    static Set<String> items(Node n) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        items(n, out);
+        return out;
+    }
+
+    private static void items(Node n, Set<String> out) {
+        if (n instanceof Single s) out.add(s.item());
+        else if (n instanceof Multiple m) m.children().forEach(c -> items(c, out));
+        else if (n instanceof Choice c) c.children().forEach(k -> items(k, out));
+    }
+
     /** A whole number uniform in {@code min..max}; no number taken when there's one value. */
     static long uniform(int min, int max, DoubleSupplier random) {
         if (min >= max) return min;

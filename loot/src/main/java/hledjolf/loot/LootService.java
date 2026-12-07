@@ -32,7 +32,7 @@ import java.util.function.Supplier;
  * thread; a drop is applied on the thread the game drops it on, and each drop works on its own copy of the rules.
  */
 public final class LootService implements Loot {
-    public static final String API_VERSION = "1.0";
+    public static final String API_VERSION = "1.1";
     /** The owner of the rules in the server's {@code loot} folder. */
     public static final String SERVER = "server";
     /** The server files' format and version. */
@@ -66,8 +66,21 @@ public final class LootService implements Loot {
 
     /** What the game adapter answers. */
     public interface Host {
-        /** The zone at a place, for the power check; null when it isn't known (the check is then skipped). */
+        /** The zone at a place, for the power check; null when it isn't known (what the rules added is then held back). */
         Integer zoneAt(String world, BlockPos pos);
+
+        /** Whether the game has an item; null while it can't tell. What isn't an item never drops (since 1.4.2). */
+        default Boolean itemExists(String itemId) {
+            return null;
+        }
+
+        /**
+         * What a source gives besides its {@code list} (a block's own item), for the odds: nothing when it isn't known
+         * (since 1.4.2).
+         */
+        default List<ItemCount> ownDrop(Source source) {
+            return List.of();
+        }
 
         /** The power ratings' id for a game item id (Hytale's vanilla items are rated without {@code hytale:}). */
         default String powerItemId(String itemId) {
@@ -108,17 +121,29 @@ public final class LootService implements Loot {
         }
     }
 
+    /** Why an extra was held back. */
+    public enum Why {
+        /** Over the zone's Hard band. */
+        OVER_BUDGET,
+        /** The scale can't rate it: neither points nor zone, or an effect over the small allowance. */
+        UNRATABLE,
+        /** Nobody can tell the zone where it dropped, so there's nothing to check it against (since 1.4.2; CD-D101). */
+        UNKNOWN_ZONE,
+        /** It isn't an item in this game (since 1.4.2): a misspelt id, or an item of a mod that isn't installed. */
+        NO_SUCH_ITEM
+    }
+
     /**
-     * An extra the power check held back.
+     * An extra that was held back.
      *
-     * @param rule the rule that added it, as {@code owner/name}
+     * @param rule the rule that added it, as {@code owner/name}; for what a mod's own list gave when it was rolled
+     *     ({@link #roll}), the list's id
      * @param overBy how far over the zone's Hard band the item alone is, in points (0 when it can't be placed)
-     * @param unratable true when the scale can't rate it (neither points nor zone, or an effect over the small
-     *     allowance), rather than it being over budget
+     * @param why why
      */
-    public record Withheld(String rule, String item, long count, double overBy, boolean unratable) {
-        public Withheld(String rule, String item, long count, double overBy) {
-            this(rule, item, count, overBy, false);
+    public record Withheld(String rule, String item, long count, double overBy, Why why) {
+        public boolean unratable() {
+            return why == Why.UNRATABLE;
         }
     }
 
@@ -148,15 +173,17 @@ public final class LootService implements Loot {
     private final Supplier<Settings> settings;
     final Consumer<String> log;
     private final DoubleSupplier random;
-    /** Messages logged once each (an overruled list swap, a rule's withheld item). */
+    /** Messages logged once each (an overruled list swap, a rule's withheld item), by what makes them the same message. */
     private final Set<String> logged = ConcurrentHashMap.newKeySet();
+    /** From the first {@link #unknownNames}: the game's items and lists are in, so a rule's names are checked as it registers. */
+    private volatile boolean namesKnown;
 
     private record ListEntry(String owner, DropList.Node node) {}
 
-    /** The rules by kind and step, each in its order, and every list: what a drop reads, never changed. */
+    /** The rules by kind and step, each in its order, every list, and whose the mods' lists are: what a drop reads, never changed. */
     record Snapshot(List<Rule> listSwaps, List<Rule> adds, List<Rule> itemSwaps, List<Rule> gates, List<Rule> quantity,
-                    List<Rule> extraRolls, Map<String, DropList.Node> lists) {
-        static final Snapshot EMPTY = new Snapshot(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), Map.of());
+                    List<Rule> extraRolls, Map<String, DropList.Node> lists, Map<String, String> listOwners) {
+        static final Snapshot EMPTY = new Snapshot(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), Map.of());
     }
 
     private final Map<String, Rule> rules = new LinkedHashMap<>();
@@ -225,7 +252,66 @@ public final class LootService implements Loot {
         } catch (Jv.ParseException e) {
             return Registered.refused("invalid: not JSON (" + e.getMessage() + ")");
         }
-        return registerParsed(owner, name, doc);
+        Registered r = registerParsed(owner, name, doc);
+        if (r.ok()) {
+            synchronized (this) {
+                fromContent.remove(owner + "/" + name);
+            }
+        }
+        if (r.ok() && namesKnown) {
+            Rule rule;
+            synchronized (this) {
+                rule = rules.get(owner + "/" + name);
+            }
+            if (rule != null) for (String p : unknownNames(rule, snapshot())) logOnce("loot: " + p);
+        }
+        return r;
+    }
+
+    /**
+     * Every item and drop list the rules and the mods' lists name that isn't there, one line each, in the rules' order
+     * (since 1.4.2). They're only told: the item or list may come with a mod that isn't installed, and a list may register
+     * later. The adapter calls it once the game's items and lists are read in, at start and on reload; from then on a rule
+     * is checked as it registers, and what it names is logged once.
+     */
+    public List<String> unknownNames() {
+        namesKnown = true;
+        Snapshot s = snapshot();
+        List<Rule> all;
+        Map<String, ListEntry> mine;
+        synchronized (this) {
+            all = new ArrayList<>(rules.values());
+            mine = new LinkedHashMap<>(modLists);
+        }
+        all.sort(java.util.Comparator.comparing(r -> r.key));
+        List<String> out = new ArrayList<>();
+        for (Rule r : all) out.addAll(unknownNames(r, s));
+        mine.forEach((id, e) -> {
+            for (String item : DropList.items(e.node())) {
+                if (noSuchItem(item)) out.add("the drop list " + id + " (owner " + e.owner() + ") names " + item + ", which isn't an item here: it drops nothing");
+            }
+        });
+        return out;
+    }
+
+    private List<String> unknownNames(Rule r, Snapshot s) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < r.itemIds.size(); i++) {
+            if (noSuchItem(r.itemIds.get(i))) out.add(r.key + ": /items/id/" + i + ": " + r.itemIds.get(i) + " isn't an item here, so it never matches");
+        }
+        if (r.item != null && noSuchItem(r.item)) out.add(r.key + ": /item: " + r.item + " isn't an item here, so the rule adds nothing");
+        if (r.toItem != null && noSuchItem(r.toItem)) out.add(r.key + ": /to/item: " + r.toItem + " isn't an item here, so the rule swaps nothing");
+        if (r.list != null && !s.lists().containsKey(r.list)) out.add(r.key + ": /list: " + r.list + " isn't a drop list here (until a mod registers it)");
+        if (r.toList != null && !s.lists().containsKey(r.toList)) out.add(r.key + ": /to/list: " + r.toList + " isn't a drop list here (until a mod registers it)");
+        for (int i = 0; i < r.lists.size(); i++) {
+            if (!s.lists().containsKey(r.lists.get(i))) out.add(r.key + ": /sources/lists/" + i + ": " + r.lists.get(i) + " isn't a drop list here (until a mod registers it)");
+        }
+        return out;
+    }
+
+    /** Whether the game is sure it has no such item. */
+    boolean noSuchItem(String item) {
+        return host != null && Boolean.FALSE.equals(host.itemExists(item));
     }
 
     private Registered registerParsed(String owner, String name, Object doc) {
@@ -249,6 +335,59 @@ public final class LootService implements Loot {
             snapshot = null;
         }
         return Registered.accepted();
+    }
+
+    /** A rule from a mod's own files. */
+    public record ContentRule(String owner, String name, String json) {}
+
+    /** The rules {@link #replaceContent} put in, by key. */
+    private final Set<String> fromContent = new java.util.HashSet<>();
+
+    /** Why a rule isn't in the format, or null. Registers nothing (since 1.4.2). */
+    public String check(String owner, String name, String ruleJson) {
+        if (name == null || !name.matches(NAME)) return "invalid: a rule's name is lower case: letters, digits and _ . / -";
+        try {
+            Rule.read(owner, name, Jv.parse(ruleJson == null ? "" : ruleJson), lib, w -> { });
+            return null;
+        } catch (Jv.ParseException e) {
+            return "invalid: not JSON (" + e.getMessage() + ")";
+        } catch (Rule.Invalid e) {
+            return e.getMessage();
+        }
+    }
+
+    /**
+     * The rules mods ship in files, replacing every one given before (since 1.4.2). Each is its mod's, as if the mod had registered
+     * it, and counts toward its limit; one a mod registers in code under the same name stays the mod's. Returns the problems.
+     */
+    public List<String> replaceContent(List<ContentRule> given) {
+        synchronized (this) {
+            for (String key : fromContent) {
+                Rule r = rules.remove(key);
+                if (r != null) perMod.merge(modOf(r.owner), -1, Integer::sum);
+            }
+            fromContent.clear();
+            snapshot = null;
+        }
+        List<String> problems = new ArrayList<>();
+        for (ContentRule c : given) {
+            String key = c.owner() + "/" + c.name();
+            synchronized (this) {
+                if (rules.containsKey(key)) {
+                    problems.add(key + ": the mod registers a rule of that name itself; the one in its files is left out");
+                    continue;
+                }
+            }
+            Registered r = registerParsed(c.owner(), c.name(), Jv.parse(c.json()));
+            if (!r.ok()) {
+                problems.add(key + ": " + r.reason());
+                continue;
+            }
+            synchronized (this) {
+                fromContent.add(key);
+            }
+        }
+        return problems;
     }
 
     @Override
@@ -277,6 +416,7 @@ public final class LootService implements Loot {
             }
             namespaces.put(ns, mod);
             modLists.put(listId, new ListEntry(owner, node));
+            revision++;
             snapshot = null;
         }
         return Registered.accepted();
@@ -297,7 +437,7 @@ public final class LootService implements Loot {
             if (gone) perMod.merge(modOf(r.owner), -1, Integer::sum);
             return gone;
         });
-        modLists.values().removeIf(l -> l.owner().equals(owner) || l.owner().startsWith(owner + "/"));
+        if (modLists.values().removeIf(l -> l.owner().equals(owner) || l.owner().startsWith(owner + "/"))) revision++;
         int gone = before - rules.size() - modLists.size();
         if (gone > 0) snapshot = null;
         return gone;
@@ -322,6 +462,7 @@ public final class LootService implements Loot {
         });
         synchronized (this) {
             gameLists = Map.copyOf(nodes);
+            revision++;
             snapshot = null;
         }
         return problems;
@@ -372,6 +513,27 @@ public final class LootService implements Loot {
         return problems;
     }
 
+    // ---- has anything changed? (loot API 1.1) ---------------------------------------------------------------------
+
+    /** The registries a rule's {@code items} and {@code sources} ask. */
+    private static final String[] TAGS = {"item_tag", "entity_tag", "block_tag"};
+    private long revision = 1;
+    /** The caps and the registries' changes as the last answer knew them, or null before the first. */
+    private List<Object> known;
+
+    /**
+     * Nothing tells this service of a changed setting or registry, so both are looked at when someone asks: what matters is
+     * only whether an answer differs from the one before.
+     */
+    @Override
+    public synchronized long revision() {
+        Settings s = settings();
+        List<Object> now = List.of(s.quantityCap(), s.extraRollCap(), lib.registries().changes(TAGS));
+        if (known != null && !known.equals(now)) revision++;
+        known = now;
+        return revision;
+    }
+
     /** Every rule, as {@code owner/name}, sorted. */
     public synchronized List<String> ruleNames() {
         List<String> out = new ArrayList<>(rules.keySet());
@@ -403,9 +565,13 @@ public final class LootService implements Loot {
             }
         }
         Map<String, DropList.Node> lists = new HashMap<>(gameLists);
-        modLists.forEach((id, e) -> lists.put(id, e.node()));
+        Map<String, String> owners = new HashMap<>();
+        modLists.forEach((id, e) -> {
+            lists.put(id, e.node());
+            owners.put(id, e.owner());
+        });
         return new Snapshot(List.copyOf(listSwaps), List.copyOf(adds), List.copyOf(itemSwaps), List.copyOf(gates), List.copyOf(quantity),
-            List.copyOf(extra), Map.copyOf(lists));
+            List.copyOf(extra), Map.copyOf(lists), Map.copyOf(owners));
     }
 
     static String modOf(String owner) {
@@ -556,7 +722,12 @@ public final class LootService implements Loot {
 
     /** Logs a message the first time it's seen. */
     void logOnce(String message) {
-        if (logged.add(message)) log.accept(message);
+        logOnce(message, message);
+    }
+
+    /** Logs a message the first time its {@code key} is seen: the rest of it may differ from drop to drop. */
+    void logOnce(String key, String message) {
+        if (logged.add(key)) log.accept(message);
     }
 
     Function<String, DropList.Node> lists(Snapshot s) {

@@ -3,6 +3,7 @@ package commanddeck.hytale;
 import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.command.system.CommandSender;
 import com.hypixel.hytale.server.core.console.ConsoleSender;
+import com.hypixel.hytale.server.core.asset.LoadAssetEvent;
 import com.hypixel.hytale.server.core.event.events.BootEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerDisconnectEvent;
 import com.hypixel.hytale.server.core.universe.world.events.RemoveWorldEvent;
@@ -69,6 +70,10 @@ public final class CommandDeckPlugin extends JavaPlugin {
     /** Since 1.4.1: the loot rules and their hooks. */
     private HytaleLoot loot;
     private hledjolf.bonus.BonusService bonuses;
+    /** Since 1.4.2: the shared content loader, and CommandDeck's own content. */
+    private HytaleContent content;
+    /** True while {@link #reload} reads everything, so a change of sidecars alone needn't rebuild the command list too. */
+    private volatile boolean reloading;
     private LockedDeck deck;
     private volatile CommandCatalog catalog;
     private volatile HytaleCommands commands;
@@ -179,6 +184,21 @@ public final class CommandDeckPlugin extends JavaPlugin {
         // The scale runs on the bonuses: their kinds core:loot_quantity and core:loot_extra_roll.
         loot.service.useBonuses(bonuses, HytaleEvents.SELF);
         loot.register(this);
+        // The content loader (1.4.2): up from setup, so engines register their formats in theirs. Its load is once the assets are in
+        // and before any world is; formats that make assets get their content before the assets load. Worlds load before a
+        // mod's start(), so this can't wait for it (measured 2026-12-03).
+        content = new HytaleContent(data, power, getLogger(), this::sidecarsChanged);
+        if (!hledjolf.loader.api.Installed.install(content.service)) {
+            getLogger().atWarning().log("[CommandDeck] Another content loader is already installed");
+        }
+        content.registerOwn(loot.service, bonuses, power, () -> loot.tellNames(false));
+        getEventRegistry().register((short) -128, LoadAssetEvent.class, e -> content.service.beforeAssets());
+        getEventRegistry().register((short) 127, LoadAssetEvent.class, e -> {
+            // Content is held to the power ratings, so the items are rated first.
+            ratePower();
+            content.service.ready();
+            content.judgeAgainIfPowerChanged();
+        });
         game.useConditions(conditions);
         macros.useConditions(() -> conditions);
         deck = new LockedDeck(new DeckService(game, macros, () -> catalog, runLog, System::currentTimeMillis));
@@ -217,6 +237,8 @@ public final class CommandDeckPlugin extends JavaPlugin {
 
     private synchronized void boot() {
         HytaleSink.watchMessages();
+        // Again, now that every mod has started: some add items, or finish theirs, after the assets are in.
+        ratePower();
         try {
             getLogger().atInfo().log("[CommandDeck] conditions: %s", conditions.seed(conditionLibrary));
         } catch (RuntimeException e) {
@@ -233,7 +255,6 @@ public final class CommandDeckPlugin extends JavaPlugin {
         conditionLibrary.registerEntries("deed_kind", List.of(new hledjolf.conditions.api.RegistryEntry(HytaleLoot.KILL, List.of("core:kill"))),
             HytaleConditions.OWNER);
         String loaded = load();
-        ratePower();
         long stepNanos = 1_000_000_000L / TickingThread.TPS;
         if (ticker == null) ticker = HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(this::tick, stepNanos, stepNanos, TimeUnit.NANOSECONDS);
         getLogger().atInfo().log("[CommandDeck] ready (API %s): %s", Deck.API_VERSION, loaded);
@@ -264,13 +285,13 @@ public final class CommandDeckPlugin extends JavaPlugin {
 
     /**
      * Rates every installed item from the game's registry, and holds the vanilla ones to the scale's table: a vanilla
-     * item whose rating differs is logged once per start, and uses the table's points where the table has them. Kept
-     * until the next start or reload.
+     * item whose rating differs is logged once per start, and uses the table's points where the table has them. Once the
+     * assets are in, for the content loader, and again at boot. Kept until the next start or reload.
      */
     private void ratePower() {
         try {
             long start = System.nanoTime();
-            List<hledjolf.power.ItemStats> items = HytaleItemStats.read();
+            List<hledjolf.power.ItemStats> items = HytaleItemStats.read(m -> getLogger().atWarning().log("[CommandDeck] power: %s", m));
             long read = System.nanoTime();
             hledjolf.power.HytaleItems.Pass pass = power.rateRegistry(items);
             long ms = (System.nanoTime() - start) / 1_000_000;
@@ -283,9 +304,9 @@ public final class CommandDeckPlugin extends JavaPlugin {
             }
             powerListed = true;
             getLogger().atInfo().log("[CommandDeck] power ratings: %d items rated in %d ms (reading %d ms; %d vanilla, %d mod, %d vanilla not in the"
-                    + " table); %d vanilla mismatches, %d of them items the table gives no points (their run-time rating stands)",
+                    + " table); %d vanilla mismatches, %d of them items the table gives no points (their run-time rating stands); cosmetic: %d vanilla, %d mod",
                 pass.items().size(), ms, (read - start) / 1_000_000, pass.vanilla(), pass.mod(), pass.vanillaNotInTable(),
-                pass.mismatches().size(), noTablePoints);
+                pass.mismatches().size(), noTablePoints, pass.cosmetic(true), pass.cosmetic(false));
         } catch (RuntimeException e) {
             getLogger().atWarning().withCause(e).log("[CommandDeck] Couldn't rate the game's items; the vanilla table answers");
         }
@@ -306,8 +327,16 @@ public final class CommandDeckPlugin extends JavaPlugin {
         if (problem != null) getLogger().atWarning().log("[CommandDeck] %s", problem);
         applySettings();
         deck.clearObservers();
-        String loaded = load();
-        ratePower();
+        String loaded;
+        ratePower(); // before the content, which is held to the ratings
+        reloading = true;
+        try {
+            content.service.loadNow(false);
+            content.judgeAgainIfPowerChanged();
+            loaded = load();
+        } finally {
+            reloading = false;
+        }
         getLogger().atInfo().log("[CommandDeck] reloaded: %s", loaded);
         return "Reloaded: " + loaded + (problem == null ? "" : " Settings: " + problem);
     }
@@ -338,7 +367,22 @@ public final class CommandDeckPlugin extends JavaPlugin {
         String lootLoaded = loot.load(getDataDirectory().resolve("loot")) + ", "
             + loot.loadBonuses(bonuses, getDataDirectory().resolve("bonus"));
         if (events != null) events.bus.resume(null);
-        Sidecars sidecars = HytaleSidecars.load(getDataDirectory(), hostLog);
+        String listed = listCommands();
+        return listed + registryEntries + " registry entries from files, " + selectorFiles + " named selectors from files, " + lootLoaded + ", " + commandWarnings + " warnings.";
+    }
+
+    /** How many warnings the last {@link #listCommands} gave. */
+    private volatile int commandWarnings;
+
+    /** Mods' or the server's command sidecars changed while the server runs (a content reload): the command list with them. */
+    private synchronized void sidecarsChanged() {
+        if (catalog == null || reloading) return;
+        getLogger().atInfo().log("[CommandDeck] the command sidecars changed: %s%d warnings.", listCommands(), commandWarnings);
+    }
+
+    /** The command list: the game's commands, described by the sidecars, with the presets and saved macros. */
+    private String listCommands() {
+        Sidecars sidecars = content.sidecars();
         HytaleCommands found = new HytaleCommands();
         CommandCatalog cat = CommandCatalog.build(found, sidecars);
         commands = found;
@@ -352,10 +396,9 @@ public final class CommandDeckPlugin extends JavaPlugin {
         // Presets' calls are checked once the server macros they may name are read.
         List<Problem> calls = MacroLookup.presetWarnings(cat, macros);
         for (Problem w : calls) getLogger().atWarning().log("[CommandDeck] %s: %s", w.code(), w.message());
+        commandWarnings = cat.warnings().size() + calls.size();
         return cat.commands().size() + " commands (" + described + " described by sidecars), " + sidecars.effective().size()
-            + " sidecars, " + cat.presets().size() + " presets, " + n + " saved macros, " + registryEntries + " registry entries from files, "
-            + selectorFiles + " named selectors from files, " + lootLoaded + ", "
-            + (cat.warnings().size() + calls.size()) + " warnings.";
+            + " sidecars, " + cat.presets().size() + " presets, " + n + " saved macros, ";
     }
 
     /**
@@ -400,6 +443,16 @@ public final class CommandDeckPlugin extends JavaPlugin {
     /** The bonus engine (1.4.1). */
     hledjolf.bonus.BonusService bonuses() {
         return bonuses;
+    }
+
+    /** The content loader (1.4.2). */
+    public hledjolf.loader.LoaderService content() {
+        return content == null ? null : content.service;
+    }
+
+    /** Where the server's own content goes. */
+    java.nio.file.Path ecosystemDir() {
+        return content.ecosystemDir();
     }
 
     /** The loot rules' core (1.4.1). */
