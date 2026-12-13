@@ -4,7 +4,10 @@ plugins { base }
 
 // The dev build is <releaseVersion>+dev.<count>; `gradlew release` builds <releaseVersion> itself (see "release"
 // below).
-val releaseVersion = "1.4.2"
+val releaseVersion = "1.4.3"
+// What the release is, for release.json (MOD-FOLDER-STANDARD.md, "Test, build, release"): compatibility (a game
+// update), feature or fix. Set it with releaseVersion.
+val releaseKind = "compatibility"
 
 // ---- Dev build version (MOD-FOLDER-STANDARD.md 1.28, "Dev builds"). Copy this block into another mod's
 // build.gradle.kts as it is, from CommandDeck's build.gradle.kts; set releaseVersion above it, and put the
@@ -124,10 +127,12 @@ val checkNoPrivateRefs = tasks.register("checkNoPrivateRefs") {
         val textExt = setOf("java", "json", "md", "txt", "kts", "properties", "ui", "")
         val files = singles.map { File(projectDir, it) }.filter { it.isFile && it.name != ".gitignore" } +
             roots.flatMap { r -> File(projectDir, r).walkTopDown().filter { it.isFile && it.extension.lowercase() in textExt }.toList() }
-        // What tools/export-public.sh refuses, so a release candidate can't pass what its public export won't: the
-        // author's name (published text never names him), local paths, the private folders' names, email addresses.
+        // What tools/export-public.sh and the uploader refuse, so a release candidate can't pass what its public export
+        // won't: the author's name (published text never names him), anything of the decision process (the word for
+        // approving a decision, the decisions file, a decision id), local paths, the private folders' names, email addresses.
         val refused = listOf(
             Regex("\\b" + "ji" + "m" + "\\b", RegexOption.IGNORE_CASE),
+            Regex("rat" + "if|DECI" + "SIONS\\.jsonl|\\b[A-Z]{2,4}-D?" + "C[0-9]{3}\\b", RegexOption.IGNORE_CASE),
             Regex("D" + ":[\\\\/](Tools|GitHubRepos)|C" + ":[\\\\/]Users[\\\\/]", RegexOption.IGNORE_CASE),
             Regex("CLAUDE" + "\\.md|com" + "ms[\\\\/]|UtilityMod" + "Ecosystem|Playtest" + "Gamified"),
             Regex("[A-Za-z0-9._%+-]+" + "@" + "(?!users\\.noreply\\.github\\.com)[A-Za-z0-9-]+\\.[A-Za-z]{2,}"))
@@ -243,6 +248,7 @@ val releaseRecords = tasks.register("releaseRecords") {
     val isRelease = isReleaseBuild
     val outDir = if (isRelease) releaseDir.asFile else layout.buildDirectory.dir("release-records").get().asFile
     val v = version.toString()
+    val kind = releaseKind
     doLast {
         fun sha256(f: File): String = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
         fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -257,8 +263,8 @@ val releaseRecords = tasks.register("releaseRecords") {
   "version": ${q(v)},
   "game": "hytale",
   "games": ["hytale"],
-  "game_versions": ["0.7.7"],
-  "kind": "feature",
+  "game_versions": ["0.8.1"],
+  "kind": ${q(kind)},
   "built": ${q(built)},
   "commit": ${q(commit)},
   "tests": {"unit": "pending", "scenarios": "pending", "playtest": "pending", "linkcheck": "pending"},

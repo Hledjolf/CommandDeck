@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.3 (2026-12-12)
+
+Tested on Hytale server 0.8.1.
+
+- **Works with Hytale 0.8.1 (Update 8),** and no longer with 0.7.7. CommandDeck 1.4.2 doesn't start on 0.8.1.
+
 ## 1.4.2 (2026-12-05)
 
 Tested on Hytale server 0.7.7.

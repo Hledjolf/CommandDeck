@@ -185,7 +185,7 @@ public final class HytaleItems {
     }
 
     /**
-     * The same, where {@code notForShow} are the items their mods say aren't for show (CD-C107): never cosmetic, so a mod's
+     * The same, where {@code notForShow} are the items their mods say aren't for show: never cosmetic, so a mod's
      * such item with no points of its own is unrated and goes to the operator.
      */
     public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects, Set<String> notForShow) {

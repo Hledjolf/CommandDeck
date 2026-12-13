@@ -146,7 +146,7 @@ final class HytaleContent implements LoaderService.Host {
     @Override
     public void soon(Runnable r) {
         // A mod that reloads registers in its setup, and its asset pack is only there after that.
-        HytaleServer.SCHEDULED_EXECUTOR.schedule(() -> onWorker(r), 1, TimeUnit.SECONDS);
+        HytaleServer.get().getTaskScheduler().schedule(() -> onWorker(r), 1, TimeUnit.SECONDS);
     }
 
     /** The default world's thread: Hytale has one per world, and none of its own. */
@@ -215,7 +215,7 @@ final class HytaleContent implements LoaderService.Host {
                 if (power.notForShow(ids)) {
                     // Judged again once this hand-over is done: right after the load at start or a reload, or else soon.
                     powerChanged.set(true);
-                    HytaleServer.SCHEDULED_EXECUTOR.schedule(this::judgeAgainIfPowerChanged, 1, TimeUnit.SECONDS);
+                    HytaleServer.get().getTaskScheduler().schedule(this::judgeAgainIfPowerChanged, 1, TimeUnit.SECONDS);
                     log.atInfo().log("[CommandDeck] power: %s", ids.isEmpty() ? "no item is marked as not for show now"
                         : "not for show, as their mods say: " + String.join(", ", ids));
                 }
@@ -249,7 +249,7 @@ final class HytaleContent implements LoaderService.Host {
     }
 
     /**
-     * An entry of {@code commanddeck.power} (CD-C107): an item of the mod whose file it is (a server's {@code default} may name
+     * An entry of {@code commanddeck.power}: an item of the mod whose file it is (a server's {@code default} may name
      * any mod's), and {@code for_show} true or false. Rule 1's zone comes later, with a new version of the format.
      */
     private static List<Problem> checkPower(Candidate c) {

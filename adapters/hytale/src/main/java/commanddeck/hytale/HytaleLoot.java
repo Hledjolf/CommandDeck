@@ -58,7 +58,7 @@ import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.role.support.WorldSupport;
 import hledjolf.conditions.GameFacts;
@@ -1024,7 +1024,7 @@ final class HytaleLoot {
 
     /** Dead NPCs, noted before the game's drop system rolls their drop. */
     final class MobDeaths extends EntityTickingSystem<EntityStore> {
-        private final Query<EntityStore> query = Query.and(NPCEntity.getComponentType(), DeathComponent.getComponentType(),
+        private final Query<EntityStore> query = Query.and(NPCComponent.getComponentType(), DeathComponent.getComponentType(),
             TransformComponent.getComponentType(), Query.not(Player.getComponentType()));
         private final Set<Dependency<EntityStore>> deps = new HashSet<>();
 
@@ -1052,7 +1052,7 @@ final class HytaleLoot {
         public void tick(float dt, int i, ArchetypeChunk<EntityStore> chunk, Store<EntityStore> store, CommandBuffer<EntityStore> cb) {
             try {
                 Ref<EntityStore> ref = chunk.getReferenceTo(i);
-                NPCEntity npc = chunk.getComponent(i, NPCEntity.getComponentType());
+                NPCComponent npc = chunk.getComponent(i, NPCComponent.getComponentType());
                 Role role = npc == null ? null : npc.getRole();
                 if (role == null) return;
                 if (role.hasDroppedDeathItems()) {
@@ -1100,7 +1100,7 @@ final class HytaleLoot {
 
     /** After the game dropped a dead NPC's items, before its corpse goes: one that gave nothing is a roll that came up empty. */
     final class MobDrops extends EntityTickingSystem<EntityStore> {
-        private final Query<EntityStore> query = Query.and(NPCEntity.getComponentType(), DeathComponent.getComponentType(),
+        private final Query<EntityStore> query = Query.and(NPCComponent.getComponentType(), DeathComponent.getComponentType(),
             TransformComponent.getComponentType(), Query.not(Player.getComponentType()));
         private final Set<Dependency<EntityStore>> deps = new HashSet<>();
 
@@ -1130,7 +1130,7 @@ final class HytaleLoot {
             if (deaths.isEmpty()) return;
             Ref<EntityStore> ref = chunk.getReferenceTo(i);
             MobDeath d = deaths.get(ref);
-            NPCEntity npc = d == null ? null : chunk.getComponent(i, NPCEntity.getComponentType());
+            NPCComponent npc = d == null ? null : chunk.getComponent(i, NPCComponent.getComponentType());
             if (npc == null || npc.getRole() == null || !npc.getRole().hasDroppedDeathItems()) return;
             deaths.remove(ref);
             if (d.skip || d.claimed || d.corpse == null) return;
@@ -1352,7 +1352,7 @@ final class HytaleLoot {
                     if (game != null && ItemDropList.getAssetMap().getAsset(game) != null) {
                         icb.setDroplist(game);
                     } else if (service.hasList(swap.list())) {
-                        // A mod's list (loot.md, "Swap"; CD-C027): the game gets no list, so its stash system fills
+                        // A mod's list (loot.md, "Swap"): the game gets no list, so its stash system fills
                         // nothing, and the core rolls the mod's list into the container after the fill.
                         icb.setDroplist(null);
                         coreRolls = true;
@@ -1459,7 +1459,7 @@ final class HytaleLoot {
                 if (victim == null) return;
                 String role = null;
                 if (store.getComponent(ref, Player.getComponentType()) == null) {
-                    NPCEntity npc = store.getComponent(ref, NPCEntity.getComponentType());
+                    NPCComponent npc = store.getComponent(ref, NPCComponent.getComponentType());
                     if (npc == null) return; // neither an NPC nor a player: not a kill
                     role = npc.getRoleName() == null ? null : NS + npc.getRoleName();
                 }

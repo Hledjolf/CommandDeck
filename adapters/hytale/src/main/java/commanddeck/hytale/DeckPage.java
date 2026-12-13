@@ -93,7 +93,7 @@ final class DeckPage extends InteractiveCustomUIPage<DeckPage.NoEvent> {
             waiting.add(action);
             ScheduledFuture<?> old = pendingRedraw;
             if (old != null) old.cancel(false);
-            pendingRedraw = HytaleServer.SCHEDULED_EXECUTOR.schedule(this::redraw, TYPING_DELAY_MS, TimeUnit.MILLISECONDS);
+            pendingRedraw = HytaleServer.get().getTaskScheduler().schedule(this::redraw, TYPING_DELAY_MS, TimeUnit.MILLISECONDS);
             return;
         }
         send(ops);

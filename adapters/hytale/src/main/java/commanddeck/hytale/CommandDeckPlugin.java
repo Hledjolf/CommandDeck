@@ -256,7 +256,8 @@ public final class CommandDeckPlugin extends JavaPlugin {
             HytaleConditions.OWNER);
         String loaded = load();
         long stepNanos = 1_000_000_000L / TickingThread.TPS;
-        if (ticker == null) ticker = HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(this::tick, stepNanos, stepNanos, TimeUnit.NANOSECONDS);
+        // The server's scheduler (Hytale 0.8.1): a pool of threads, so a task may run beside another; a fixed-rate one never beside itself.
+        if (ticker == null) ticker = HytaleServer.get().getTaskScheduler().scheduleAtFixedRate(this::tick, stepNanos, stepNanos, TimeUnit.NANOSECONDS);
         getLogger().atInfo().log("[CommandDeck] ready (API %s): %s", Deck.API_VERSION, loaded);
     }
 

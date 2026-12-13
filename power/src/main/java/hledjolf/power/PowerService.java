@@ -54,7 +54,7 @@ public final class PowerService implements Power {
     static final double ERRAND_MATERIAL_SLACK = 0.25 * GRADE_STEP;
     /**
      * Under a trivializing amount this small, the stack's curve ends at the item's own zone's reference instead of one tier
-     * up (CD-C112, replacing CD-C106's "no curve"). Only a few are ever needed for anything, so having them doesn't move a
+     * up (rather than no curve at all, as before). Only a few are ever needed for anything, so having them doesn't move a
      * player up a tier. Ours until Game Tactics Analysis sets a threshold of its own.
      */
     static final long SMALL_AMOUNT_UNDER = 20;
@@ -65,7 +65,7 @@ public final class PowerService implements Power {
     private final String scaleVersion;
     /** The last rating pass over the game's registry, or null before the first. */
     private volatile HytaleItems.Pass pass;
-    /** The items their mods say aren't for show (CD-C107), from the format {@link #FORMAT}. */
+    /** The items their mods say aren't for show, from the format {@link #FORMAT}. */
     private volatile Set<String> notForShow = Set.of();
 
     /** The content format in which a mod says its items aren't for show ({@code power.md}, "A mod can say an item isn't for show"). */

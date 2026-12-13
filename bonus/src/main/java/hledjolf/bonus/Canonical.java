@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Canonical JSON for fingerprints, as the loot rules write it (CD-C031): keys sorted at every level, no spaces, numbers
+ * Canonical JSON for fingerprints, as the loot rules write it: keys sorted at every level, no spaces, numbers
  * written by value ({@code 1}, {@code 1.0} and {@code 1.00} all write {@code 1}; {@code 0.50} writes {@code 0.5}).
  */
 public final class Canonical {

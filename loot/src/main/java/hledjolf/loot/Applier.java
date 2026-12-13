@@ -378,7 +378,7 @@ final class Applier {
             Set<String> possible = new LinkedHashSet<>();
             if (bonuses != null) {
                 // Bonus entries come from every item this drop can yield (as the odds list them), not only the items
-                // that dropped this time, so the fingerprint names the bonuses in force, not the roll (CD-C032).
+                // that dropped this time, so the fingerprint names the bonuses in force, not the roll.
                 oddsItems().forEach((item, est) -> {
                     if (!est.unique && !uniqueDrop(item)) possible.add(item);
                 });

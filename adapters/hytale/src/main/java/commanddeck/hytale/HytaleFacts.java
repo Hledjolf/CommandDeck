@@ -35,7 +35,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.support.WorldSupport;
 import com.hypixel.hytale.builtin.weather.components.WeatherTracker;
 import hledjolf.conditions.GameFacts;
@@ -436,7 +436,7 @@ final class HytaleFacts implements GameFacts {
                     out.add(new Entity(id, "Player", Set.of("core:player")));
                     continue;
                 }
-                NPCEntity npc = store.getComponent(r, NPCEntity.getComponentType());
+                NPCComponent npc = store.getComponent(r, NPCComponent.getComponentType());
                 if (npc == null) continue;
                 WorldSupport ws = store.getComponent(r, WorldSupport.getComponentType());
                 Attitude a = ws == null ? null : ws.getDefaultPlayerAttitude();
