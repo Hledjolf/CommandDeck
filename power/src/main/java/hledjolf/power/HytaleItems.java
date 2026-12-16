@@ -14,7 +14,9 @@ import java.util.Set;
 /**
  * Rates every installed Hytale item at run time, by the scale's method (its reward-power generator, ported):
  * <ol>
- * <li>a declared rating: none until the shared loader;</li>
+ * <li>a declared rating: a mod's own item whose zone or points its mod declares ({@code commanddeck.power} 1.1), flagged
+ * {@link Rating#DECLARED}. With a zone alone it's placed like a vanilla material of that zone; with points alone its
+ * zone is the one they fall in. What the method would say instead is kept as the fresh rating;</li>
  * <li>armor by effective health against the iron piece of its slot, scaled to a full set; weapons by their total
  * damage against the iron weapon of their family. Grades are rounded to 2 places, as the scale publishes them;</li>
  * <li>consumables and anything else that applies effects: the sum of their effects' deltas, flagged
@@ -65,6 +67,22 @@ public final class HytaleItems {
         /** How many items are rated cosmetic: the game's, or the mods'. */
         public long cosmetic(boolean vanillaOnes) {
             return items.values().stream().filter(r -> r.stats().vanilla() == vanillaOnes && r.rating().has(Rating.COSMETIC)).count();
+        }
+
+        /** The mods' items rated as their mods declare. */
+        public List<Rated> declared() {
+            return items.values().stream().filter(r -> r.rating().has(Rating.DECLARED)).toList();
+        }
+
+        /**
+         * Declared items the method rates too, and differently: its points aren't the declared ones (none declared
+         * counts as different). The declaration stands; the difference is for the log.
+         */
+        public List<Rated> declaredDiffering() {
+            return declared().stream().filter(r -> {
+                Double method = r.fresh() == null ? null : r.fresh().points(), said = r.rating().points();
+                return method != null && (said == null || Math.abs(method - said) > 1e-6);
+            }).toList();
         }
     }
 
@@ -179,6 +197,19 @@ public final class HytaleItems {
         return new Rated(s, kind, new Rating(points, zone, flags, points == null ? reason : null, version), null, grade);
     }
 
+    /**
+     * What a mod declares of its own item's power: a zone, points, or both (at least one).
+     *
+     * @param zone one of the scale's zones, or null
+     * @param points a level, 0 or more, or null
+     */
+    public record Declared(Integer zone, Double points) {
+        public Declared {
+            if (zone == null && points == null) throw new IllegalArgumentException("a declaration has a zone or points");
+            if (points != null && (!Double.isFinite(points) || points < 0)) throw new IllegalArgumentException("points are 0 or more: " + points);
+        }
+    }
+
     /** Rates every item: the method, then the table's safety net for vanilla items. */
     public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects) {
         return rate(items, table, effects, Set.of());
@@ -189,6 +220,15 @@ public final class HytaleItems {
      * such item with no points of its own is unrated and goes to the operator.
      */
     public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects, Set<String> notForShow) {
+        return rate(items, table, effects, notForShow, Map.of());
+    }
+
+    /**
+     * The same, where {@code declared} are the mods' items whose power their mods declare (rule 1): rated as declared,
+     * before every other rule. A vanilla item can't be declared, and its entry is passed over.
+     */
+    public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects, Set<String> notForShow,
+            Map<String, Declared> declared) {
         long start = System.nanoTime();
         Map<String, ItemStats> byId = new LinkedHashMap<>();
         for (ItemStats s : items) byId.put(s.id(), s);
@@ -202,6 +242,13 @@ public final class HytaleItems {
             HytaleTable.Item t = s.vanilla() ? table.item(s.id()) : null;
             if (s.vanilla()) vanilla++;
             else mod++;
+            // Rule 1: as its mod declares. The method's own answer stays as the fresh rating, so a difference can be told.
+            Declared d = s.vanilla() ? null : declared.get(s.id());
+            if (d != null) {
+                Integer zone = d.zone() != null ? d.zone() : table.zoneForPoints(d.points());
+                out.put(s.id(), new Rated(s, f.kind(), new Rating(d.points(), zone, Set.of(Rating.DECLARED), null, version), f.rating(), f.grade()));
+                continue;
+            }
             // Cosmetic: for what the table doesn't place. Where it does, its zone stands.
             boolean forShow = !notForShow.contains(s.id());
             if (forShow && s.worth().none() && (t == null || t.zone() == null && table.itemPoints(s.id()) == null)) {

@@ -303,11 +303,17 @@ public final class CommandDeckPlugin extends JavaPlugin {
                 if (!powerListed) getLogger().atInfo().log("[CommandDeck] power: %s (%s) rates %s at run time, the table %s (%s): %s",
                     m.id(), m.kind(), points(m.runTime()), points(m.table()), m.why(), m.tableUsed() ? "the table's used" : "the run-time rating stands");
             }
+            for (hledjolf.power.HytaleItems.Rated r : pass.declaredDiffering()) {
+                // A declaration stands; where the method rates the item otherwise, it's said once per start.
+                if (!powerListed) getLogger().atInfo().log("[CommandDeck] power: %s is rated as its mod declares (points %s, zone %s); the method would say %s",
+                    r.stats().id(), points(r.rating().points()), r.rating().zone(), points(r.fresh().points()));
+            }
             powerListed = true;
             getLogger().atInfo().log("[CommandDeck] power ratings: %d items rated in %d ms (reading %d ms; %d vanilla, %d mod, %d vanilla not in the"
-                    + " table); %d vanilla mismatches, %d of them items the table gives no points (their run-time rating stands); cosmetic: %d vanilla, %d mod",
+                    + " table); %d vanilla mismatches, %d of them items the table gives no points (their run-time rating stands); cosmetic: %d vanilla, %d mod;"
+                    + " declared by their mods: %d",
                 pass.items().size(), ms, (read - start) / 1_000_000, pass.vanilla(), pass.mod(), pass.vanillaNotInTable(),
-                pass.mismatches().size(), noTablePoints, pass.cosmetic(true), pass.cosmetic(false));
+                pass.mismatches().size(), noTablePoints, pass.cosmetic(true), pass.cosmetic(false), pass.declared().size());
         } catch (RuntimeException e) {
             getLogger().atWarning().withCause(e).log("[CommandDeck] Couldn't rate the game's items; the vanilla table answers");
         }

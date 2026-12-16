@@ -4,7 +4,7 @@
 
 Every button shows the exact command line it runs, so the window teaches the commands instead of hiding them.
 
-Status: **1.4.3**. Tested on Hytale server **0.8.1** (Update 8).
+Status: **1.4.4**. Tested on Hytale server **0.8.2** (Update 8); it runs on 0.8.1 too.
 
 ## What it does
 
@@ -31,7 +31,7 @@ Status: **1.4.3**. Tested on Hytale server **0.8.1** (Update 8).
 
 ## Install
 
-1. Put `CommandDeck-1.4.3.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
+1. Put `CommandDeck-1.4.4.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
 2. Nothing else is needed.
 3. Type `/deck`.
 
@@ -110,7 +110,7 @@ Saved data lives next to it: `macros/server/` (the server's macros), `macros/pla
 
 ## Compatibility
 
-- Hytale server **0.8.1** (Update 8). For 0.7.7, use CommandDeck 1.4.2.
+- Hytale server **0.8.2** and **0.8.1** (Update 8). For 0.7.7, use CommandDeck 1.4.2.
 - Dedicated servers and singleplayer.
 - One jar, no dependencies.
 - Macro steps: command, sequence, repeat, wait, while, until and call (macro format 1.2).
@@ -160,7 +160,7 @@ CommandDeck 1.4.1 adds two shared libraries, and the events can now be emitted f
 - **Bonuses** (`hledjolf.bonus.api` 1.0, `Bonuses.lookup()`): one way for any mod to give a player a bonus. The mod that reads a bonus registers its kind; any mod adds to it with a rule (data) or a provider (code). Bonuses in one group don't stack: only the largest counts. The sum goes through one curve and a cap, and every answer says who gave what. Drop quantity and extra rolls are two such kinds, `core:loot_quantity` and `core:loot_extra_roll`, so a skill or a buff raises drops without a loot rule.
 
 CommandDeck 1.4.2 adds a third, and brings loot, power and events to 1.1: `roll` of your own list is held to the area, the power scale has zone references and keeps small amounts within their own zone, and `heard(type)` says whether an event has listeners.
-- **The content loader** (`hledjolf.loader.api` 1.0, `Loader.lookup()`): register your format in your `setup`, and get its entries from every installed mod, data-only ones too, with full ids, the server's overrides applied, references between mods checked (a missing mod's are dormant, a typo is refused), your own check run and, if you want, what they grant held to the power ratings. Nothing a file contains stops another's. A format that makes assets can have its content before the game loads them (`beforeAssets()`). `ContentId` is a command argument that takes an entry's short id and completes full ones. `write` puts an editor's change in the right place. Loot and bonus rules can ship this way: `sidecars/loot/` and `sidecars/bonus/` in your mod. So can your items that aren't for show: an item whose definition shows nothing counts as cosmetic, unless `sidecars/power/` says `"for_show": false` for it (format `commanddeck.power` 1.0), because its use is in your code.
+- **The content loader** (`hledjolf.loader.api` 1.0, `Loader.lookup()`): register your format in your `setup`, and get its entries from every installed mod, data-only ones too, with full ids, the server's overrides applied, references between mods checked (a missing mod's are dormant, a typo is refused), your own check run and, if you want, what they grant held to the power ratings. Nothing a file contains stops another's. A format that makes assets can have its content before the game loads them (`beforeAssets()`). `ContentId` is a command argument that takes an entry's short id and completes full ones. `write` puts an editor's change in the right place. Loot and bonus rules can ship this way: `sidecars/loot/` and `sidecars/bonus/` in your mod. So can your items that aren't for show: an item whose definition shows nothing counts as cosmetic, unless `sidecars/power/` says `"for_show": false` for it (format `commanddeck.power` 1.0), because its use is in your code. From 1.1 the same file can declare the zone of your own items the scale can't rate, and their points if you like (`"zone": 1`), so loot rules and kits hand them out without the server owner approving each one. Your own items are those in your mod's asset pack, and in any second pack your mod registers and names `<mod id>/<name>` (`Me:MyMod/Extras`).
 
 ## License
 

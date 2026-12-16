@@ -205,19 +205,33 @@ final class HytaleContent implements LoaderService.Host {
 
     void registerOwn(LootService loot, BonusService bonuses, PowerService power, Runnable rulesChanged) {
         // First of ours by name, but every format is judged before any is handed over: see judgeAgainIfPowerChanged.
-        must(FormatSpec.of(HytaleEvents.SELF, PowerService.FORMAT, PowerService.FORMAT_VERSION).folder("sidecars/power").entries(Entries.map("/items"))
-            .kind("power_item").validate(HytaleContent::checkPower)
+        must(FormatSpec.of(HytaleEvents.SELF, PowerService.FORMAT, PowerService.FORMAT_VERSIONS.toArray(String[]::new)).folder("sidecars/power")
+            .entries(Entries.map("/items")).kind("power_item").validate(c -> checkPower(c, power))
             .onLoaded((f, entries) -> {
                 Set<String> ids = new java.util.TreeSet<>();
+                java.util.Map<String, hledjolf.power.HytaleItems.Declared> declared = new java.util.TreeMap<>();
+                java.util.Map<String, Integer> declaredBy = new java.util.TreeMap<>();
                 for (LoadedEntry e : entries) {
-                    if (Boolean.FALSE.equals(commanddeck.json.Json.parseObject(e.json()).get("for_show"))) ids.add(e.localId());
+                    java.util.Map<String, Object> m = commanddeck.json.Json.parseObject(e.json());
+                    if (Boolean.FALSE.equals(m.get("for_show"))) ids.add(e.localId());
+                    Integer zone = m.get("zone") instanceof Number n ? n.intValue() : null;
+                    Double points = m.get("points") instanceof Number n ? n.doubleValue() : null;
+                    if (zone != null || points != null) {
+                        declared.put(e.localId(), new hledjolf.power.HytaleItems.Declared(zone, points));
+                        declaredBy.merge(e.mod(), 1, Integer::sum);
+                    }
                 }
-                if (power.notForShow(ids)) {
+                if (power.sidecars(ids, declared)) {
                     // Judged again once this hand-over is done: right after the load at start or a reload, or else soon.
                     powerChanged.set(true);
                     HytaleServer.get().getTaskScheduler().schedule(this::judgeAgainIfPowerChanged, 1, TimeUnit.SECONDS);
                     log.atInfo().log("[CommandDeck] power: %s", ids.isEmpty() ? "no item is marked as not for show now"
                         : "not for show, as their mods say: " + String.join(", ", ids));
+                    List<String> by = new ArrayList<>();
+                    declaredBy.forEach((mod, n) -> by.add(mod + " " + n));
+                    log.atInfo().log("[CommandDeck] power: %s", declared.isEmpty() ? "no item's power is declared now"
+                        : (declared.size() == 1 ? "1 item rated as its mod declares (" : declared.size() + " items rated as their mods declare (")
+                            + String.join(", ", by) + ")");
                 }
             }));
         must(FormatSpec.of(HytaleEvents.SELF, SIDECAR, "1.*").alsoNamed("commanddeck.commands").folder("commanddeck/commands.json").entries(Entries.whole("/mod/id")).kind("sidecar")
@@ -248,30 +262,66 @@ final class HytaleContent implements LoaderService.Host {
         if (powerChanged.compareAndSet(true, false)) service.loadNow(false);
     }
 
+    /** The fields of a {@code commanddeck.power} entry: 1.0's {@code for_show}, and 1.1's {@code zone} and {@code points}. */
+    static final List<String> POWER_FIELDS = List.of("for_show", "zone", "points");
+
     /**
      * An entry of {@code commanddeck.power}: an item of the mod whose file it is (a server's {@code default} may name
-     * any mod's), and {@code for_show} true or false. Rule 1's zone comes later, with a new version of the format.
+     * any mod's), with {@code for_show} true or false, and from 1.1 {@code zone} (one of the scale's zones) and
+     * {@code points} (0 or more), rule 1's declared rating. A validator isn't told the file's version, so the 1.1 fields
+     * are read from a 1.0 file too.
      */
-    private static List<Problem> checkPower(Candidate c) {
+    static List<Problem> checkPower(Candidate c, PowerService power) {
         Object v;
         try {
             v = commanddeck.json.Json.parse(c.json());
         } catch (RuntimeException e) {
             return List.of(new Problem("", "not JSON: " + e.getMessage()));
         }
-        if (!(v instanceof java.util.Map<?, ?> m)) return List.of(new Problem("", "should be an object, like {\"for_show\": false}"));
+        if (!(v instanceof java.util.Map<?, ?> m)) return List.of(new Problem("", "should be an object, like {\"zone\": 1} or {\"for_show\": false}"));
         List<Problem> out = new ArrayList<>();
         for (Object k : m.keySet()) {
-            if (!"for_show".equals(k)) out.add(new Problem("/" + k, "not a field of " + PowerService.FORMAT + " " + PowerService.FORMAT_VERSION + ", which has for_show"));
+            if (!POWER_FIELDS.contains(k)) {
+                out.add(new Problem("/" + k, "not a field of " + PowerService.FORMAT + " " + PowerService.FORMAT_VERSION + ", which has "
+                    + String.join(", ", POWER_FIELDS)));
+            }
         }
         if (m.containsKey("for_show") && !(m.get("for_show") instanceof Boolean)) out.add(new Problem("/for_show", "should be true or false"));
+        if (m.containsKey("zone")) {
+            Object z = m.get("zone");
+            boolean whole = z instanceof Number n && n.doubleValue() == Math.rint(n.doubleValue());
+            List<Integer> zones = power.zoneIds();
+            if (!whole || !power.hasZone(((Number) z).intValue())) {
+                out.add(new Problem("/zone", "should be one of the scale's zones, a whole number: "
+                    + (zones.isEmpty() ? "this game has no scale" : zones.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(", ")))
+                    + "; it's " + commanddeck.json.Json.write(z)));
+            }
+        }
+        if (m.containsKey("points")) {
+            Object p = m.get("points");
+            if (!(p instanceof Number n) || !Double.isFinite(n.doubleValue()) || n.doubleValue() < 0) {
+                out.add(new Problem("/points", "should be a number, 0 or more, as the scale's points are; it's " + commanddeck.json.Json.write(p)));
+            }
+        }
         String item = local(c.id()), pack = HytalePower.pack(item);
         if (pack == null) out.add(new Problem("", "no item " + item + " is installed"));
         else if (HytaleItemStats.VANILLA_PACK.equals(pack)) out.add(new Problem("", item + " is the game's: a mod says this of its own items only"));
-        else if (!c.mod().equals("default") && !pack.equalsIgnoreCase(c.mod())) {
-            out.add(new Problem("", item + " is " + pack + "'s: a mod says this of its own items only. A server can say it in ecosystem/default/sidecars/power/"));
+        else if (!c.mod().equals("default") && !ownPack(pack, c.mod())) {
+            out.add(new Problem("", item + " is " + pack + "'s: a mod says this of its own items only, those in its pack or in a pack it named "
+                + c.mod() + "/<name>. A server can say it in ecosystem/default/sidecars/power/"));
         }
         return out;
+    }
+
+    /**
+     * Whether an item in {@code pack} is {@code mod}'s own: in the mod's pack, or in a second pack the mod registered and
+     * named {@code <mod id>/<name>}. As everywhere an id is written, the mod id runs to the pack name's last "/", and a
+     * plugin's own name has none, so no other mod's pack matches.
+     */
+    static boolean ownPack(String pack, String mod) {
+        if (pack.equalsIgnoreCase(mod)) return true;
+        int at = pack.lastIndexOf('/');
+        return at > 0 && at < pack.length() - 1 && pack.substring(0, at).equalsIgnoreCase(mod);
     }
 
     private void must(FormatSpec.Builder b) {

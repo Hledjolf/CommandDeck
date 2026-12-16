@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.4 (2026-12-15)
+
+Tested on Hytale server 0.8.2; it runs on 0.8.1 too.
+
+- **For mod authors: declare your own items' power.** A mod's item the power scale can't rate (one that does something when used, or a material) was held back from every loot rule and kit until the server owner approved it. Now `sidecars/power/` can give its zone, and its points if you like: `{ "format": "commanddeck.power", "format_version": "1.1", "items": { "My_Sheet": { "zone": 1 } } }`. A zone the scale doesn't have, or points below 0, are refused and named in `/deck content`. A mod speaks only of its own items: those in its asset pack, and in any second pack it registers and names `<mod id>/<name>`.
+
 ## 1.4.3 (2026-12-12)
 
 Tested on Hytale server 0.8.1.

@@ -67,10 +67,17 @@ public final class PowerService implements Power {
     private volatile HytaleItems.Pass pass;
     /** The items their mods say aren't for show, from the format {@link #FORMAT}. */
     private volatile Set<String> notForShow = Set.of();
+    /** The items whose power their mods declare (rule 1), from the format {@link #FORMAT} 1.1. */
+    private volatile Map<String, HytaleItems.Declared> declared = Map.of();
 
-    /** The content format in which a mod says its items aren't for show ({@code power.md}, "A mod can say an item isn't for show"). */
+    /**
+     * The content format in which a mod says its items aren't for show ({@code power.md}, "A mod can say an item isn't
+     * for show"), and from 1.1 declares their zone or points (rule 1).
+     */
     public static final String FORMAT = "commanddeck.power";
-    public static final String FORMAT_VERSION = "1.0";
+    public static final String FORMAT_VERSION = "1.1";
+    /** The versions read: 1.0 (for_show) and 1.1 (for_show, zone, points). */
+    public static final List<String> FORMAT_VERSIONS = List.of("1.0", "1.1");
 
     /**
      * @param table the game's table, or null for a game the scale has no anchor and zones for yet
@@ -111,7 +118,7 @@ public final class PowerService implements Power {
      */
     public synchronized HytaleItems.Pass rateRegistry(java.util.Collection<ItemStats> items) {
         if (table == null) return null;
-        HytaleItems.Pass p = HytaleItems.rate(items, table, effects, notForShow);
+        HytaleItems.Pass p = HytaleItems.rate(items, table, effects, notForShow, declared);
         pass = p;
         return p;
     }
@@ -123,14 +130,27 @@ public final class PowerService implements Power {
      * @return whether they changed
      */
     public synchronized boolean notForShow(Set<String> itemIds) {
-        Set<String> now = Set.copyOf(itemIds);
-        if (now.equals(notForShow)) return false;
+        return sidecars(itemIds, declared);
+    }
+
+    /**
+     * Everything the format {@link #FORMAT} says, as the content loader last handed it over: the items not for show,
+     * and the items whose power their mods declare. When either changes, the last pass is rated again from what it
+     * read, so every check from now on has them.
+     *
+     * @return whether anything changed
+     */
+    public synchronized boolean sidecars(Set<String> notForShowIds, Map<String, HytaleItems.Declared> declaredItems) {
+        Set<String> now = Set.copyOf(notForShowIds);
+        Map<String, HytaleItems.Declared> said = Map.copyOf(declaredItems);
+        if (now.equals(notForShow) && said.equals(declared)) return false;
         notForShow = now;
+        declared = said;
         HytaleItems.Pass p = pass;
         if (p != null && table != null) {
             List<ItemStats> read = new ArrayList<>();
             for (HytaleItems.Rated r : p.items().values()) read.add(r.stats());
-            pass = HytaleItems.rate(read, table, effects, now);
+            pass = HytaleItems.rate(read, table, effects, now, said);
         }
         return true;
     }
@@ -138,6 +158,25 @@ public final class PowerService implements Power {
     /** The items their mods say aren't for show. */
     public Set<String> notForShow() {
         return notForShow;
+    }
+
+    /** The items whose power their mods declare, by item id. */
+    public Map<String, HytaleItems.Declared> declared() {
+        return declared;
+    }
+
+    /** Whether the scale has this zone, for checking a declaration. False with no scale. */
+    public boolean hasZone(int zone) {
+        return table != null && table.zone(zone) != null;
+    }
+
+    /** The scale's zones, lowest first, for a message; empty with no scale. */
+    public List<Integer> zoneIds() {
+        if (table == null) return List.of();
+        List<Integer> out = new ArrayList<>();
+        for (HytaleTable.Zone z : table.zones()) out.add(z.id());
+        java.util.Collections.sort(out);
+        return out;
     }
 
     /** The last rating pass, or null. */
