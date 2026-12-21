@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.5 (2026-12-21)
+
+Tested on Hytale server 0.8.3; it runs on 0.8.2 and 0.8.1 too.
+
+- **Fixed: one mod item could leave every mod item without a power rating.** An armor piece that takes more health than a player has (or any item whose stats the power scale can't grade) made the ratings fail as a whole, so loot rules and other mods' drop lists held back every mod item. Now only that item is unrated, and the server log names it (`power: <item> is unrated: the method can't grade it: ...`).
+- The warning for items whose use can't be read now names the first five of them.
+
 ## 1.4.4 (2026-12-15)
 
 Tested on Hytale server 0.8.2; it runs on 0.8.1 too.

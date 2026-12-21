@@ -4,10 +4,10 @@ plugins { base }
 
 // The dev build is <releaseVersion>+dev.<count>; `gradlew release` builds <releaseVersion> itself (see "release"
 // below).
-val releaseVersion = "1.4.4"
+val releaseVersion = "1.4.5"
 // What the release is, for release.json (MOD-FOLDER-STANDARD.md, "Test, build, release"): compatibility (a game
 // update), feature or fix. Check it before each release candidate: it still says the last release's.
-val releaseKind = "feature"
+val releaseKind = "fix"
 
 // ---- Dev build version (MOD-FOLDER-STANDARD.md 1.28, "Dev builds"). Copy this block into another mod's
 // build.gradle.kts as it is, from CommandDeck's build.gradle.kts; set releaseVersion above it, and put the
@@ -263,7 +263,7 @@ val releaseRecords = tasks.register("releaseRecords") {
   "version": ${q(v)},
   "game": "hytale",
   "games": ["hytale"],
-  "game_versions": ["0.8.1", "0.8.2"],
+  "game_versions": ["0.8.1", "0.8.2", "0.8.3"],
   "kind": ${q(kind)},
   "built": ${q(built)},
   "commit": ${q(commit)},

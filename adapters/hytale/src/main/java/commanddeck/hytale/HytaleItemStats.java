@@ -54,7 +54,7 @@ final class HytaleItemStats {
         } catch (RuntimeException | LinkageError e) {
             problems.accept("no item can be told to be cosmetic: " + e);
         }
-        Map<String, Integer> unread = new java.util.TreeMap<>();
+        Map<String, List<String>> unread = new java.util.TreeMap<>();
         int health = EntityStatType.getAssetMap().getIndex("Health");
         Map<Class<?>, List<Field>> fields = new HashMap<>();
         List<ItemStats> out = new ArrayList<>();
@@ -68,21 +68,23 @@ final class HytaleItemStats {
                         false, null, null, List.of(), List.of()));
             }
         }
-        unread.forEach((why, n) -> problems.accept(n + " items can't be told to be cosmetic: " + why));
+        // The first few items are named, so the mod they come from can be found.
+        unread.forEach((why, ids) -> problems.accept(ids.size() + " items can't be told to be cosmetic ("
+                + String.join(", ", ids.subList(0, Math.min(5, ids.size()))) + (ids.size() > 5 ? ", ..." : "") + "): " + why));
         return out;
     }
 
-    private static ItemStats.Worth worth(HytaleWorth w, Item it, boolean damage, boolean effects, Map<String, Integer> unread) {
+    private static ItemStats.Worth worth(HytaleWorth w, Item it, boolean damage, boolean effects, Map<String, List<String>> unread) {
         if (w == null) return ItemStats.Worth.UNREAD;
         try {
             return w.of(it, damage, effects);
         } catch (RuntimeException | LinkageError e) {
-            unread.merge(String.valueOf(e), 1, Integer::sum);
+            unread.computeIfAbsent(String.valueOf(e), k -> new ArrayList<>()).add(it.getId());
             return ItemStats.Worth.UNREAD;
         }
     }
 
-    private static ItemStats stats(Item it, int health, Map<Class<?>, List<Field>> fields, HytaleWorth worth, Map<String, Integer> unread) {
+    private static ItemStats stats(Item it, int health, Map<Class<?>, List<Field>> fields, HytaleWorth worth, Map<String, List<String>> unread) {
         String id = it.getId();
         List<String> categories = it.getCategories() == null ? List.of() : Arrays.asList(it.getCategories());
         List<String> resources = new ArrayList<>();

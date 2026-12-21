@@ -4,7 +4,7 @@
 
 Every button shows the exact command line it runs, so the window teaches the commands instead of hiding them.
 
-Status: **1.4.4**. Tested on Hytale server **0.8.2** (Update 8); it runs on 0.8.1 too.
+Status: **1.4.5**. Tested on Hytale server **0.8.3** (Update 8); it runs on 0.8.2 and 0.8.1 too.
 
 ## What it does
 
@@ -31,7 +31,7 @@ Status: **1.4.4**. Tested on Hytale server **0.8.2** (Update 8); it runs on 0.8.
 
 ## Install
 
-1. Put `CommandDeck-1.4.4.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
+1. Put `CommandDeck-1.4.5.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
 2. Nothing else is needed.
 3. Type `/deck`.
 
@@ -110,7 +110,7 @@ Saved data lives next to it: `macros/server/` (the server's macros), `macros/pla
 
 ## Compatibility
 
-- Hytale server **0.8.2** and **0.8.1** (Update 8). For 0.7.7, use CommandDeck 1.4.2.
+- Hytale server **0.8.3**, **0.8.2** and **0.8.1** (Update 8). For 0.7.7, use CommandDeck 1.4.2.
 - Dedicated servers and singleplayer.
 - One jar, no dependencies.
 - Macro steps: command, sequence, repeat, wait, while, until and call (macro format 1.2).

@@ -39,6 +39,8 @@ public final class HytaleItems {
     static final List<String> SLOTS = List.of("Head", "Chest", "Hands", "Legs");
     /** A grade the method gives a set whose resistance reaches 100%, as the scale's generator does. */
     static final double CLIFF_GRADE = 999;
+    /** How the reason of an item the method can't grade begins: its stats give no finite grade, or reading them failed. */
+    public static final String UNGRADABLE = "the method can't grade it: ";
 
     /**
      * One rated item.
@@ -191,7 +193,16 @@ public final class HytaleItems {
                             : "a material, tool or other: no points";
                 }
         }
-        if (grade != null) points = Scale.hytaleItemPoints(grade, table.prOffset());
+        if (grade != null && Double.isFinite(grade)) points = Scale.hytaleItemPoints(grade, table.prOffset());
+        if (grade != null && !Double.isFinite(grade) || points != null && !Double.isFinite(points)) {
+            // Stats the method can't grade: an armor set that leaves a fresh player no health, a hit infinitely hard.
+            // Unrated, like any item with no points; the rest of the pass goes on.
+            reason = UNGRADABLE + (kind.equals("armor") && s.armor().health() < 0
+                    ? "its Health (" + s.armor().health() + "), worn as a set, leaves a fresh player no health"
+                    : "its stats give a grade of " + (grade != null ? grade : points));
+            grade = null;
+            points = null;
+        }
         // An effect item's points are a delta, not a level: no zone from them.
         Integer zone = points == null || flags.contains(Rating.EFFECT) ? null : table.zoneForPoints(points);
         return new Rated(s, kind, new Rating(points, zone, flags, points == null ? reason : null, version), null, grade);
@@ -238,7 +249,13 @@ public final class HytaleItems {
         int vanilla = 0, mod = 0, notInTable = 0;
         String version = table.scaleVersion();
         for (ItemStats s : byId.values()) {
-            Rated f = fresh(s, refs, table, effects, version);
+            Rated f;
+            try {
+                f = fresh(s, refs, table, effects, version);
+            } catch (RuntimeException e) {
+                // One item the method fails on never fails the pass: it's unrated, and the rest are rated.
+                f = new Rated(s, "other", new Rating(null, null, Set.of(), UNGRADABLE + e, version), null, null);
+            }
             HytaleTable.Item t = s.vanilla() ? table.item(s.id()) : null;
             if (s.vanilla()) vanilla++;
             else mod++;

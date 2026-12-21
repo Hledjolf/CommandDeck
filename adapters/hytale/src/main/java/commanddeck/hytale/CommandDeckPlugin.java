@@ -308,6 +308,12 @@ public final class CommandDeckPlugin extends JavaPlugin {
                 if (!powerListed) getLogger().atInfo().log("[CommandDeck] power: %s is rated as its mod declares (points %s, zone %s); the method would say %s",
                     r.stats().id(), points(r.rating().points()), r.rating().zone(), points(r.fresh().points()));
             }
+            for (hledjolf.power.HytaleItems.Rated r : pass.items().values()) {
+                // An item whose stats the method can't grade is unrated; it's named once per start, so its mod can be found.
+                String why = r.fresh() != null ? r.fresh().reason() : r.rating().reason();
+                if (!powerListed && why != null && why.startsWith(hledjolf.power.HytaleItems.UNGRADABLE))
+                    getLogger().atWarning().log("[CommandDeck] power: %s is unrated: %s", r.stats().id(), why);
+            }
             powerListed = true;
             getLogger().atInfo().log("[CommandDeck] power ratings: %d items rated in %d ms (reading %d ms; %d vanilla, %d mod, %d vanilla not in the"
                     + " table); %d vanilla mismatches, %d of them items the table gives no points (their run-time rating stands); cosmetic: %d vanilla, %d mod;"
