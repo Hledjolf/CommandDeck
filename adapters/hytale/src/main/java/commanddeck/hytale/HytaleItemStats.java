@@ -116,13 +116,28 @@ final class HytaleItemStats {
 
     static ItemStats.Armor armor(ItemArmor a, int health) {
         if (a == null) return null;
-        double physical = 0, hp = 0;
+        double physical = 0, hp = 0, projectile = 0;
+        // Since 1.4.6: what else it changes, named for the partial flag. Projectile resistance in percent is carried
+        // apart, because the core counts only what's above iron's piece in the same slot.
+        java.util.Set<String> uncounted = new java.util.TreeSet<>();
         Map<?, ResistanceModifier[]> res = a.getDamageResistanceValues();
         if (res != null) {
             for (Map.Entry<?, ResistanceModifier[]> e : res.entrySet()) {
                 Object cause = e.getKey();
                 String name = cause instanceof com.hypixel.hytale.server.core.modules.entity.damage.DamageCause c ? c.getId() : String.valueOf(cause);
-                if (!"Physical".equals(name) || e.getValue() == null) continue;
+                if (e.getValue() == null) continue;
+                if (hledjolf.power.HytaleItems.PROJECTILE.equals(name + " resistance")) {
+                    for (ResistanceModifier m : e.getValue()) {
+                        if (m == null || m.getAmount() == 0) continue;
+                        if (m.getCalculationType() == ResistanceModifier.ResistanceCalculationType.PERCENT) projectile += m.getAmount();
+                        else uncounted.add(name + " resistance");
+                    }
+                    continue;
+                }
+                if (!"Physical".equals(name)) {
+                    for (ResistanceModifier m : e.getValue()) if (m != null && m.getAmount() != 0) uncounted.add(name + " resistance");
+                    continue;
+                }
                 for (ResistanceModifier m : e.getValue()) {
                     if (m != null && m.getCalculationType() == ResistanceModifier.ResistanceCalculationType.PERCENT) physical += m.getAmount();
                 }
@@ -131,7 +146,18 @@ final class HytaleItemStats {
         var mods = a.getStatModifiers();
         StaticModifier[] h = mods == null ? null : mods.get(health);
         if (h != null) for (StaticModifier m : h) if (m != null) hp += m.getAmount();
-        return new ItemStats.Armor(a.getArmorSlot() == null ? null : a.getArmorSlot().name(), round(physical), hp);
+        if (mods != null) {
+            for (var e : mods.int2ObjectEntrySet()) {
+                if (e.getIntKey() == health || e.getValue() == null) continue;
+                boolean any = false;
+                for (StaticModifier m : e.getValue()) any |= m != null && m.getAmount() != 0;
+                if (!any) continue;
+                EntityStatType t = EntityStatType.getAssetMap().getAsset(e.getIntKey());
+                uncounted.add(t == null ? "stat " + e.getIntKey() : t.getId());
+            }
+        }
+        return new ItemStats.Armor(a.getArmorSlot() == null ? null : a.getArmorSlot().name(), round(physical), hp, new ArrayList<>(uncounted),
+            round(projectile));
     }
 
     /** Float resistances as the asset file has them (0.09, not 0.0900000036). */

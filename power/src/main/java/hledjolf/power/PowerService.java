@@ -69,6 +69,8 @@ public final class PowerService implements Power {
     private volatile Set<String> notForShow = Set.of();
     /** The items whose power their mods declare (rule 1), from the format {@link #FORMAT} 1.1. */
     private volatile Map<String, HytaleItems.Declared> declared = Map.of();
+    /** Whether caps are on: then a declaration can't rate an item lower than the scale's own rating of it. */
+    private volatile boolean caps = true;
 
     /**
      * The content format in which a mod says its items aren't for show ({@code power.md}, "A mod can say an item isn't
@@ -118,9 +120,42 @@ public final class PowerService implements Power {
      */
     public synchronized HytaleItems.Pass rateRegistry(java.util.Collection<ItemStats> items) {
         if (table == null) return null;
-        HytaleItems.Pass p = HytaleItems.rate(items, table, effects, notForShow, declared);
+        HytaleItems.Pass p = HytaleItems.rate(items, table, effects, notForShow, declared, caps);
         pass = p;
         return p;
+    }
+
+    /**
+     * Turns caps on or off (on until told). While they're on, an item its mod declares lower than the scale rates it is
+     * rated by the scale; off, as declared. When that changes, the last pass is rated again from what it read.
+     *
+     * @return whether the ratings were made again (false before the first pass, or when nothing changed)
+     */
+    public synchronized boolean caps(boolean on) {
+        if (on == caps) return false;
+        caps = on;
+        return rateAgain();
+    }
+
+    /** Whether caps are on. */
+    public boolean caps() {
+        return caps;
+    }
+
+    /** The declared items the last pass rated by the scale instead, because caps are on (empty before the first). */
+    public List<String> overruled() {
+        HytaleItems.Pass p = pass;
+        return p == null ? List.of() : p.overruled();
+    }
+
+    /** The last pass, rated again from the items it read, with what's known now. False when there's none to redo. */
+    private boolean rateAgain() {
+        HytaleItems.Pass p = pass;
+        if (p == null || table == null) return false;
+        List<ItemStats> read = new ArrayList<>();
+        for (HytaleItems.Rated r : p.items().values()) read.add(r.stats());
+        pass = HytaleItems.rate(read, table, effects, notForShow, declared, caps);
+        return true;
     }
 
     /**
@@ -146,12 +181,7 @@ public final class PowerService implements Power {
         if (now.equals(notForShow) && said.equals(declared)) return false;
         notForShow = now;
         declared = said;
-        HytaleItems.Pass p = pass;
-        if (p != null && table != null) {
-            List<ItemStats> read = new ArrayList<>();
-            for (HytaleItems.Rated r : p.items().values()) read.add(r.stats());
-            pass = HytaleItems.rate(read, table, effects, now, said);
-        }
+        rateAgain();
         return true;
     }
 
@@ -267,6 +297,9 @@ public final class PowerService implements Power {
                 continue;
             }
             if (r.has(Rating.ANOMALY)) flags.add(Rating.ANOMALY);
+            // Since 1.4.6: a bundle says it holds armor weaker than bare, or armor rated without some of its stats.
+            if (r.has(Rating.PENALTY)) flags.add(Rating.PENALTY);
+            if (r.has(Rating.PARTIAL)) flags.add(Rating.PARTIAL);
             Double p = placed(r, e.getKey(), e.getValue(), forCheck);
             if (p == null) {
                 unplaced.add(e.getKey() + ": " + (r.reason() == null ? "no points or zone reference" : r.reason()));

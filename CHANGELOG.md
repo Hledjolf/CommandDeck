@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.4.6 (2026-12-24)
+
+Tested on Hytale server 0.8.3; it runs on 0.8.2 and 0.8.1 too.
+
+- **New conditions: `allied`, `hostile` and `noncombatant`** (in the editor: "An ally", "An enemy" and "A noncombatant"). They ask whether a player or creature is on someone's side, against them, or someone to leave out of a fight, such as a questgiver.
+  - Every player is an ally of every other, unless a mod says otherwise. A noncombatant is an ally of every player and hostile to no one.
+  - A creature is hostile when the game makes it so: Trorks, skeletons and goblins are hostile to players, and merchants and cows aren't.
+  - Two players are hostile only in a world that allows PvP. For two players in different worlds, it can't be told.
+  - A noncombatant is a creature the game won't let be hurt, or one a mod marks as essential, such as its questgiver.
+  - Other mods can add sides of their own, such as teams, or a summon that fights for its summoner.
+- **Armor with penalties is rated.** Bonuses and penalties are weighed against each other in the same way.
+  - A piece that leaves a player weaker than wearing nothing is rated at the bottom of the power scale: 0 points, zone 1, flagged `penalty`. So loot rules can hand it out anywhere. Armor that takes more health than a player has, unrated in 1.4.5, is rated this way too.
+  - A piece with both a penalty and a bonus (less health but more resistance, say) is rated on what's left when one is set against the other.
+  - Armor that blocks all physical damage is unrated now, instead of rated far above the top of the scale.
+- **Armor with stats the power scale doesn't count** is rated from its Health and Physical resistance alone, and flagged `partial`. Those stats are stamina, speed, mana, resistances other than Physical, and more Projectile resistance than iron armor has. The server log names mods' armor of this kind once per start: the first five, then how many more.
+- **The game's own items are rated from Hytale 0.8.3's figures,** not 0.7.4's.
+  - 64 of them, mostly materials and decorations, now count in a later zone: cobalt bars and ore, charcoal, saplings, cacti, goldenwood, greater potions and others.
+  - Five that 0.8.3's world doesn't generate, diamonds and dawnstone among them, have no zone.
+  - A loot rule that adds one of these where it used to fit may now hold it back. Approve it in `LootApprovedItems`, or turn on `LootPowerOptIn`.
+  - For 85 materials, how many count as plenty has changed.
+  - The 9 items the game added since are rated.
+  - Weapons and armor are unchanged, except the game's debug chestpiece, which is now unrated.
+- **Changed: while `LootPowerOptIn` is off, a mod can't declare its item weaker than the power scale rates it.** A mod declares a zone or points for its own items in `sidecars/power/`. Where the scale rates the item higher, the scale's rating stands, and the start log names the item. With `LootPowerOptIn` on, declarations count as written. Changing the setting while the server runs rates the items again at once.
+- **For mod authors:**
+  - **Conditions 1.4** (`hledjolf.conditions.api` 1.3): the three shared types, and `registerRelationSource`, to tell the library who is allied with or hostile to whom, and which creatures are essential.
+    - The library answers for oneself and for noncombatants first. Then it asks the sources, in the order they registered.
+    - A source can't make a noncombatant hostile.
+  - **Power 1.2:** the flags `penalty` and `partial`. A `partial` rating's reason names the stats left out (`partial:Stamina`). A bundle carries every flag its items have.
+  - **Loot 1.2:** `rollWithheld` rolls exactly as `roll` does, and also says what the power check held back. For each item it gives how many and why: over the zone's budget, unratable, or the zone unknown. It also names the rule or list that gave the item. So a search the server emptied can be told from one that found nothing.
+
 ## 1.4.5 (2026-12-21)
 
 Tested on Hytale server 0.8.3; it runs on 0.8.2 and 0.8.1 too.

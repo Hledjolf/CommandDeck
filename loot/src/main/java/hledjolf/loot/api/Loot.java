@@ -14,7 +14,10 @@ public interface Loot {
         return Installed.current();
     }
 
-    /** {@code "1.1"} ({@code "1.0"} before CommandDeck 1.4.2, without {@link #revision}). */
+    /**
+     * {@code "1.2"} from CommandDeck 1.4.6, with {@link #rollWithheld}; {@code "1.1"} from 1.4.2, with {@link #revision};
+     * {@code "1.0"} before.
+     */
     String apiVersion();
 
     /**
@@ -50,6 +53,14 @@ public interface Loot {
      * and approved items are left. Of a game list, only what rules added is checked.
      */
     List<ItemCount> roll(String owner, String listId, String actor, String world, BlockPos pos);
+
+    /**
+     * Rolls exactly as {@link #roll} does, and says what the power check held back as well as what it delivers (since 1.2).
+     * So a caller can tell a roll the server emptied from a list that rolled nothing: a search that found nothing by chance is
+     * spent, and one the server held back needn't be. What to tell the player is the caller's choice; the operator already has
+     * the log line naming the setting to change.
+     */
+    Roll rollWithheld(String owner, String listId, String actor, String world, BlockPos pos);
 
     /**
      * A number that goes up when anything moves {@link #odds} without moving their fingerprint: a loot cap, a mod's list registered,

@@ -22,11 +22,13 @@ final class SharedTypes {
     private final Library lib;
     private final GameFacts facts;
     private final Spatial spatial;
+    private final Relations relations;
 
     SharedTypes(Library lib, GameFacts facts, Spatial spatial) {
         this.lib = lib;
         this.facts = facts;
         this.spatial = spatial;
+        this.relations = new Relations(lib, facts);
     }
 
     /**
@@ -98,6 +100,15 @@ final class SharedTypes {
                 return delay == null ? unknown(at, facts.game() + " has no out-of-combat delay here") : Evaluation.of(since >= delay);
             }
             case "alive": return known(facts.alive(s), at, "alive");
+            case "noncombatant": return relations.noncombatant(s, at);
+            case "allied":
+            case "hostile": {
+                String w = m.get("with") instanceof String x ? x : "{self}";
+                String name = w.equals("{here}") ? null : nameOf(w, ctx);
+                String other = name == null ? null : facts.subject(name);
+                if (other == null) return unknown(at + "/with", "the entity " + w + " isn't online or loaded");
+                return type.equals("allied") ? relations.allied(s, other, at) : relations.hostile(s, other, at);
+            }
             case "is_player": return known(facts.isPlayer(s), at, "a player");
             case "has_permission": {
                 if (Boolean.FALSE.equals(facts.isPlayer(s))) return unknown(at, "only players have permissions");

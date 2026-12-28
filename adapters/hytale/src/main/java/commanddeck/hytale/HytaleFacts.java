@@ -26,6 +26,7 @@ import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.inventory.container.ItemContainer;
 import com.hypixel.hytale.server.core.modules.collision.WorldUtil;
 import com.hypixel.hytale.server.core.modules.entity.EntityModule;
+import com.hypixel.hytale.server.core.modules.entity.component.Invulnerable;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
 import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
 import com.hypixel.hytale.server.core.modules.entitystats.EntityStatValue;
@@ -229,6 +230,44 @@ final class HytaleFacts implements GameFacts {
     @Override
     public Boolean alive(String subject) {
         return read(subject, h -> !h.store().getArchetype(h.ref()).contains(DeathComponent.getComponentType()));
+    }
+
+    // ---- since conditions 1.4: allies, enemies and noncombatants --------------------------------------------------
+
+    /** The game's own mark: an entity with an {@code Invulnerable} component takes no damage. */
+    @Override
+    public Boolean invulnerable(String subject) {
+        return read(subject, h -> h.store().getComponent(h.ref(), Invulnerable.getComponentType()) != null);
+    }
+
+    /**
+     * The NPC's attitude toward the other, as its role's {@code WorldSupport} gives it to the game's own attitude
+     * filters (attitude groups, reputation and overrides). A role that keeps no attitude cache can't be asked that way,
+     * so its default attitude toward players or NPCs answers instead. Null for anything that isn't an NPC, or an
+     * entity in another world.
+     */
+    @Override
+    public Boolean hostileToward(String npc, String other) {
+        Located o = locate(other);
+        return read(npc, h -> {
+            if (o == null || o.world() != h.world() || !o.ref().isValid()) return null;
+            WorldSupport ws = h.store().getComponent(h.ref(), WorldSupport.getComponentType());
+            if (ws == null || h.store().getComponent(h.ref(), NPCComponent.getComponentType()) == null) return null;
+            Attitude a;
+            try {
+                a = ws.getAttitude(h.ref(), o.ref(), h.store());
+            } catch (NullPointerException noCache) {
+                a = h.store().getComponent(o.ref(), Player.getComponentType()) != null ? ws.getDefaultPlayerAttitude() : ws.getDefaultNPCAttitude();
+            }
+            return a == null ? null : a == Attitude.HOSTILE;
+        });
+    }
+
+    @Override
+    public Boolean pvp(String world) {
+        Universe u = Universe.get();
+        World w = u == null || world == null ? null : u.getWorld(world);
+        return w == null || w.getWorldConfig() == null ? null : w.getWorldConfig().isPvpEnabled();
     }
 
     @Override

@@ -39,8 +39,14 @@ public final class HytaleItems {
     static final List<String> SLOTS = List.of("Head", "Chest", "Hands", "Legs");
     /** A grade the method gives a set whose resistance reaches 100%, as the scale's generator does. */
     static final double CLIFF_GRADE = 999;
+    /** Armor that leaves its wearer weaker than bare. */
+    static final double WEAKER = -999;
     /** How the reason of an item the method can't grade begins: its stats give no finite grade, or reading them failed. */
     public static final String UNGRADABLE = "the method can't grade it: ";
+    /** Since 1.4.6: the start of a partial armor rating's reason, before the stats it doesn't count. */
+    public static final String PARTIAL = "partial:";
+    /** How a partial rating names Projectile resistance above what iron's piece in the same slot has. */
+    public static final String PROJECTILE = "Projectile resistance";
 
     /**
      * One rated item.
@@ -65,7 +71,17 @@ public final class HytaleItems {
      *
      * @param vanillaNotInTable vanilla items the table doesn't have (the game is newer than the table)
      */
-    public record Pass(Map<String, Rated> items, List<Mismatch> mismatches, int vanilla, int mod, int vanillaNotInTable, long nanos) {
+    public record Pass(Map<String, Rated> items, List<Mismatch> mismatches, int vanilla, int mod, int vanillaNotInTable, long nanos,
+            List<String> overruled) {
+        /**
+         * The declared items rated by the scale instead: their mods declare them lower than the scale rates them, and
+         * caps are on. Their ratings are the scale's own, so they're in neither {@link #declared} nor
+         * {@link #declaredDiffering}.
+         */
+        public List<String> overruled() {
+            return overruled;
+        }
+
         /** How many items are rated cosmetic: the game's, or the mods'. */
         public long cosmetic(boolean vanillaOnes) {
             return items.values().stream().filter(r -> r.stats().vanilla() == vanillaOnes && r.rating().has(Rating.COSMETIC)).count();
@@ -121,9 +137,10 @@ public final class HytaleItems {
             for (String slot : SLOTS) {
                 ItemStats s = byId.get("Armor_Iron_" + slot);
                 ItemStats.Armor a = s != null && s.vanilla() && s.armor() != null ? s.armor() : null;
-                if (a == null) { // the game lost its iron piece: the table's
+                if (a == null) { // the game lost its iron piece: the table's. The table has no Projectile column, and the
+                    // game's iron pieces have as much Projectile resistance as Physical in every slot (Hytale 0.8.3).
                     HytaleTable.Item t = table.item("Armor_Iron_" + slot);
-                    if (t != null) a = new ItemStats.Armor(slot, t.physical(), t.health());
+                    if (t != null) a = new ItemStats.Armor(slot, t.physical(), t.health(), List.of(), t.physical());
                 }
                 if (a == null) continue;
                 ironArmor.put(slot, a);
@@ -139,14 +156,20 @@ public final class HytaleItems {
         }
     }
 
-    /** A piece's grade: the set it stands for (each slot scaled like it) against the iron set; null without an iron piece in its slot. */
+    /**
+     * A piece's grade: the set it stands for (each slot scaled like it, penalties as bonuses are) against the iron set;
+     * null without an iron piece in its slot. {@link #CLIFF_GRADE} when the set takes no damage at all, and {@link #WEAKER}
+     * when it leaves its wearer weaker than bare.
+     */
     static Double armorGrade(ItemStats.Armor a, References r, HytaleTable table) {
         ItemStats.Armor iron = a.slot() == null ? null : r.ironArmor.get(a.slot());
         if (iron == null || iron.physical() <= 0 || iron.health() <= 0) return null;
         double physical = r.ironPhysical * (a.physical() / iron.physical());
         double health = r.ironHealth * (a.health() / iron.health());
         if (physical >= 1.0) return CLIFF_GRADE;
-        double ehp = (table.baseHp() + health) / Math.max(1e-9, 1.0 - physical);
+        // Effective health, floored at 1: a set that would leave no health reads as 1, so the grade is always a number.
+        double ehp = Math.max(1.0, (table.baseHp() + health) / (1.0 - physical));
+        if (ehp < table.baseHp()) return WEAKER;
         double ironEhp = (table.baseHp() + r.ironHealth) / Math.max(1e-9, 1.0 - r.ironPhysical);
         return Method.round(Method.steps(ehp / ironEhp), 2);
     }
@@ -157,11 +180,28 @@ public final class HytaleItems {
         Double grade = null;
         Double points = null;
         Set<String> flags = new HashSet<>();
-        String reason = null;
+        String reason = null, partial = null;
         switch (kind) {
             case "armor":
                 grade = armorGrade(s.armor(), r, table);
                 if (grade == null) reason = "no iron armor in its slot (" + s.armor().slot() + ") to compare with";
+                else if (grade == CLIFF_GRADE) {
+                    reason = UNGRADABLE + "no damage taken";
+                    grade = null;
+                } else if (grade == WEAKER) {
+                    // It can't make anyone stronger: the bottom of the scale, so it passes every budget.
+                    grade = null;
+                    points = 0.0;
+                    flags.add(Rating.PENALTY);
+                }
+                if (reason == null) {
+                    Set<String> other = new java.util.TreeSet<>(s.armor().uncounted());
+                    if (s.armor().projectile() > r.ironArmor.get(s.armor().slot()).projectile() + 1e-9) other.add(PROJECTILE);
+                    if (!other.isEmpty()) {
+                        flags.add(Rating.PARTIAL);
+                        partial = PARTIAL + String.join(",", other);
+                    }
+                }
                 break;
             case "weapon": {
                 String f = family(s.id());
@@ -197,15 +237,13 @@ public final class HytaleItems {
         if (grade != null && !Double.isFinite(grade) || points != null && !Double.isFinite(points)) {
             // Stats the method can't grade: an armor set that leaves a fresh player no health, a hit infinitely hard.
             // Unrated, like any item with no points; the rest of the pass goes on.
-            reason = UNGRADABLE + (kind.equals("armor") && s.armor().health() < 0
-                    ? "its Health (" + s.armor().health() + "), worn as a set, leaves a fresh player no health"
-                    : "its stats give a grade of " + (grade != null ? grade : points));
+            reason = UNGRADABLE + "its stats give a grade of " + (grade != null ? grade : points);
             grade = null;
             points = null;
         }
         // An effect item's points are a delta, not a level: no zone from them.
-        Integer zone = points == null || flags.contains(Rating.EFFECT) ? null : table.zoneForPoints(points);
-        return new Rated(s, kind, new Rating(points, zone, flags, points == null ? reason : null, version), null, grade);
+        Integer zone = points == null || flags.contains(Rating.EFFECT) ? null : flags.contains(Rating.PENALTY) ? Integer.valueOf(1) : table.zoneForPoints(points);
+        return new Rated(s, kind, new Rating(points, zone, flags, points == null ? reason : partial, version), null, grade);
     }
 
     /**
@@ -236,16 +274,27 @@ public final class HytaleItems {
 
     /**
      * The same, where {@code declared} are the mods' items whose power their mods declare (rule 1): rated as declared,
-     * before every other rule. A vanilla item can't be declared, and its entry is passed over.
+     * before every other rule, with caps on. A vanilla item can't be declared, and its entry is passed over.
      */
     public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects, Set<String> notForShow,
             Map<String, Declared> declared) {
+        return rate(items, table, effects, notForShow, declared, true);
+    }
+
+    /**
+     * The same, where {@code caps} says whether caps are on. While they are, a declaration can't rate an item lower than
+     * the scale's own rating of it: the higher counts, so a mod can't declare a strong item weak to get it past a check.
+     * With caps off, the declaration counts as written.
+     */
+    public static Pass rate(Collection<ItemStats> items, HytaleTable table, EffectRater effects, Set<String> notForShow,
+            Map<String, Declared> declared, boolean caps) {
         long start = System.nanoTime();
         Map<String, ItemStats> byId = new LinkedHashMap<>();
         for (ItemStats s : items) byId.put(s.id(), s);
         References refs = new References(byId, table);
         Map<String, Rated> out = new LinkedHashMap<>();
         List<Mismatch> mismatches = new ArrayList<>();
+        List<String> overruled = new ArrayList<>();
         int vanilla = 0, mod = 0, notInTable = 0;
         String version = table.scaleVersion();
         for (ItemStats s : byId.values()) {
@@ -260,11 +309,17 @@ public final class HytaleItems {
             if (s.vanilla()) vanilla++;
             else mod++;
             // Rule 1: as its mod declares. The method's own answer stays as the fresh rating, so a difference can be told.
+            // With caps on, a declaration lower than the method's own rating gives way to it: the item is rated below as
+            // if nothing were declared.
             Declared d = s.vanilla() ? null : declared.get(s.id());
             if (d != null) {
                 Integer zone = d.zone() != null ? d.zone() : table.zoneForPoints(d.points());
-                out.put(s.id(), new Rated(s, f.kind(), new Rating(d.points(), zone, Set.of(Rating.DECLARED), null, version), f.rating(), f.grade()));
-                continue;
+                Rating said = new Rating(d.points(), zone, Set.of(Rating.DECLARED), null, version);
+                if (!caps || !lower(said, f.rating(), table)) {
+                    out.put(s.id(), new Rated(s, f.kind(), said, f.rating(), f.grade()));
+                    continue;
+                }
+                overruled.add(s.id());
             }
             // Cosmetic: for what the table doesn't place. Where it does, its zone stands.
             boolean forShow = !notForShow.contains(s.id());
@@ -315,7 +370,19 @@ public final class HytaleItems {
             }
             out.put(s.id(), new Rated(s, f.kind(), new Rating(points, t.zone(), flags, reason, version), f.rating(), grade));
         }
-        return new Pass(out, mismatches, vanilla, mod, notInTable, System.nanoTime() - start);
+        return new Pass(out, mismatches, vanilla, mod, notInTable, System.nanoTime() - start, List.copyOf(overruled));
+    }
+
+    /**
+     * Whether a declared rating is lower than the method's own: its points, or with a zone alone that zone's reference,
+     * below the method's points. Never when the method can't rate the item.
+     */
+    static boolean lower(Rating said, Rating method, HytaleTable table) {
+        Double rated = method.points();
+        if (rated == null) return false;
+        Double declared = said.points();
+        if (declared == null && said.zone() != null && table.zone(said.zone()) != null) declared = table.zone(said.zone()).reference();
+        return declared != null && declared < rated - 1e-6;
     }
 
     /** Why a vanilla item's rating differs from the table, in a few words. */

@@ -1,7 +1,7 @@
 # The power scale's tables for Hytale (format gametacticsanalysis.power.hytale-items). Generated: don't edit, regenerate.
 # Lines are tab-separated. item: id, kind, zone, grade, armor slot, Physical, Health (- for none). amount: id, trivializing amount.
 scale	0.1
-items_from	0.7.4
+items_from	0.8.3
 pr_offset	5
 base_hp	100
 iron_set	0.25	46
@@ -415,7 +415,7 @@ item	Coffer_Key	material	-	-	-	-	-
 item	Container_Bucket	other	1	-	-	-	-
 item	Coop_Chicken	other	1	-	-	-	-
 item	Dead_Fish	other	-	-	-	-	-
-item	Debug_Armor_D_Chest_Of_Damage_Reduction	armor	-	999	Chest	0.5	6
+item	Debug_Armor_D_Chest_Of_Damage_Reduction	armor	-	-	Chest	0.5	6
 item	Debug_Armor_D_Hands_Of_Regeneration	armor	-	-2.18	Hands	0	3
 item	Debug_Armor_D_Head_Of_Dash_Reduction	armor	-	-2.35	Head	0	3
 item	Debug_Armor_D_Legs_Of_Knockback_Reduction	armor	-	-2.26	Legs	0	5
@@ -454,6 +454,7 @@ item	Debug_Pickaxe_Shaped_Cylinder	tool	-	-	-	-	-
 item	Debug_Projectile	other	-	-	-	-	-
 item	Debug_Projectile_Fixed_Pitch	other	-	-	-	-	-
 item	Debug_Projectile_Fixed_Yaw	other	-	-	-	-	-
+item	Debug_Projectile_HitSphere	other	-	-	-	-	-
 item	Debug_Projectile_Scale	other	-	-	-	-	-
 item	Debug_Projectile_TriggerVolume	other	-	-	-	-	-
 item	Debug_Raycast	other	-	-	-	-	-
@@ -497,12 +498,12 @@ item	Deco_Coral_Shell_Urchin	material	1	-	-	-	-
 item	Deco_Fire	material	-	-	-	-	-
 item	Deco_Goblin_Plush	material	-	-	-	-	-
 item	Deco_Halloween_Lights	material	1	-	-	-	-
-item	Deco_Halloween_Pumpkin_Cute	material	1	-	-	-	-
-item	Deco_Halloween_Pumpkin_Hypixel	material	1	-	-	-	-
-item	Deco_Halloween_Pumpkin_Lamp_Green	other	1	-	-	-	-
-item	Deco_Halloween_Pumpkin_Lamp_Orange	other	1	-	-	-	-
-item	Deco_Halloween_Pumpkin_Lamp_Yellow	other	1	-	-	-	-
-item	Deco_Halloween_Pumpkin_Scary	material	1	-	-	-	-
+item	Deco_Halloween_Pumpkin_Cute	material	2	-	-	-	-
+item	Deco_Halloween_Pumpkin_Hypixel	material	2	-	-	-	-
+item	Deco_Halloween_Pumpkin_Lamp_Green	other	2	-	-	-	-
+item	Deco_Halloween_Pumpkin_Lamp_Orange	other	2	-	-	-	-
+item	Deco_Halloween_Pumpkin_Lamp_Yellow	other	2	-	-	-	-
+item	Deco_Halloween_Pumpkin_Scary	material	2	-	-	-	-
 item	Deco_Hive	material	1	-	-	-	-
 item	Deco_Inkwell	material	1	-	-	-	-
 item	Deco_Iron_Bars	material	1	-	-	-	-
@@ -521,6 +522,7 @@ item	Deco_Moving_Box	material	-	-	-	-	-
 item	Deco_Moving_Box1x2	material	-	-	-	-	-
 item	Deco_Mug	material	1	-	-	-	-
 item	Deco_Nest	material	-	-	-	-	-
+item	Deco_Penguin_Plush	material	1	-	-	-	-
 item	Deco_Plate	material	1	-	-	-	-
 item	Deco_Pot_Clay_Broken	other	-	-	-	-	-
 item	Deco_Potion	material	1	-	-	-	-
@@ -799,7 +801,7 @@ item	Furniture_Feran_Sign	other	2	-	-	-	-
 item	Furniture_Feran_Stool	other	2	-	-	-	-
 item	Furniture_Feran_Table	material	2	-	-	-	-
 item	Furniture_Feran_Torch	other	1	-	-	-	-
-item	Furniture_Feran_Torch_Tall	other	1	-	-	-	-
+item	Furniture_Feran_Torch_Tall	other	2	-	-	-	-
 item	Furniture_Feran_Trapdoor	material	-	-	-	-	-
 item	Furniture_Feran_Wardrobe	other	2	-	-	-	-
 item	Furniture_Feran_Window	other	2	-	-	-	-
@@ -1141,7 +1143,7 @@ item	Hunt_Footprint	material	-	-	-	-	-
 item	Hunt_Trap	material	-	-	-	-	-
 item	Ingredient_Bar_Adamantite	material	4	-	-	-	-
 item	Ingredient_Bar_Bronze	material	-	-	-	-	-
-item	Ingredient_Bar_Cobalt	material	2	-	-	-	-
+item	Ingredient_Bar_Cobalt	material	3	-	-	-	-
 item	Ingredient_Bar_Copper	material	1	-	-	-	-
 item	Ingredient_Bar_Gold	material	1	-	-	-	-
 item	Ingredient_Bar_Iron	material	1	-	-	-	-
@@ -1159,7 +1161,7 @@ item	Ingredient_Bolt_Silk	material	-	-	-	-	-
 item	Ingredient_Bolt_Stormsilk	material	-	-	-	-	-
 item	Ingredient_Bolt_Wool	material	1	-	-	-	-
 item	Ingredient_Bone_Fragment	material	1	-	-	-	-
-item	Ingredient_Charcoal	material	1	-	-	-	-
+item	Ingredient_Charcoal	material	2	-	-	-	-
 item	Ingredient_Chitin_Sturdy	material	2	-	-	-	-
 item	Ingredient_Crystal_Blue	material	1	-	-	-	-
 item	Ingredient_Crystal_Cyan	material	1	-	-	-	-
@@ -1422,7 +1424,7 @@ item	Objective_Bounty	other	-	-	-	-	-
 item	Ore_Adamantite	material	4	-	-	-	-
 item	Ore_Adamantite_Magma	material	-	-	-	-	-
 item	Ore_Adamantite_Magma_Cracked	material	-	-	-	-	-
-item	Ore_Cobalt	material	2	-	-	-	-
+item	Ore_Cobalt	material	3	-	-	-	-
 item	Ore_Cobalt_Shale	material	-	-	-	-	-
 item	Ore_Cobalt_Slate	material	-	-	-	-	-
 item	Ore_Cobalt_Slate_Cracked	material	-	-	-	-	-
@@ -1488,13 +1490,13 @@ item	Plant_Bush_Winter	material	-	-	-	-	-
 item	Plant_Bush_Winter_Red	material	-	-	-	-	-
 item	Plant_Bush_Winter_Sharp	material	-	-	-	-	-
 item	Plant_Bush_Winter_Snow	material	-	-	-	-	-
-item	Plant_Cactus_1	material	1	-	-	-	-
-item	Plant_Cactus_2	material	1	-	-	-	-
-item	Plant_Cactus_3	material	1	-	-	-	-
+item	Plant_Cactus_1	material	2	-	-	-	-
+item	Plant_Cactus_2	material	2	-	-	-	-
+item	Plant_Cactus_3	material	2	-	-	-	-
 item	Plant_Cactus_Ball_1	material	2	-	-	-	-
-item	Plant_Cactus_Flat_1	material	1	-	-	-	-
-item	Plant_Cactus_Flat_2	material	1	-	-	-	-
-item	Plant_Cactus_Flat_3	material	1	-	-	-	-
+item	Plant_Cactus_Flat_1	material	2	-	-	-	-
+item	Plant_Cactus_Flat_2	material	2	-	-	-	-
+item	Plant_Cactus_Flat_3	material	2	-	-	-	-
 item	Plant_Cactus_Flower	material	1	-	-	-	-
 item	Plant_Coral_Block_Blue	material	0	-	-	-	-
 item	Plant_Coral_Block_Cyan	material	0	-	-	-	-
@@ -1514,12 +1516,12 @@ item	Plant_Coral_Block_Violet	material	0	-	-	-	-
 item	Plant_Coral_Block_White	material	0	-	-	-	-
 item	Plant_Coral_Block_Yellow	material	0	-	-	-	-
 item	Plant_Coral_Bush_Blue	material	3	-	-	-	-
-item	Plant_Coral_Bush_Cyan	material	1	-	-	-	-
+item	Plant_Coral_Bush_Cyan	material	3	-	-	-	-
 item	Plant_Coral_Bush_Dead	material	-	-	-	-	-
 item	Plant_Coral_Bush_Dead2	material	-	-	-	-	-
 item	Plant_Coral_Bush_Dead3	material	-	-	-	-	-
 item	Plant_Coral_Bush_Green	material	2	-	-	-	-
-item	Plant_Coral_Bush_Grey	material	1	-	-	-	-
+item	Plant_Coral_Bush_Grey	material	4	-	-	-	-
 item	Plant_Coral_Bush_Lime	material	2	-	-	-	-
 item	Plant_Coral_Bush_Orange	material	2	-	-	-	-
 item	Plant_Coral_Bush_Pink	material	0	-	-	-	-
@@ -1532,7 +1534,7 @@ item	Plant_Coral_Bush_Yellow	material	2	-	-	-	-
 item	Plant_Coral_Giant_Dead	material	-	-	-	-	-
 item	Plant_Coral_Giant_Dead2	material	-	-	-	-	-
 item	Plant_Coral_Model_Blue	material	3	-	-	-	-
-item	Plant_Coral_Model_Cyan	material	1	-	-	-	-
+item	Plant_Coral_Model_Cyan	material	2	-	-	-	-
 item	Plant_Coral_Model_Dead	material	-	-	-	-	-
 item	Plant_Coral_Model_Dead2	material	-	-	-	-	-
 item	Plant_Coral_Model_Dead3	material	-	-	-	-	-
@@ -1541,9 +1543,9 @@ item	Plant_Coral_Model_Dead5	material	-	-	-	-	-
 item	Plant_Coral_Model_Dead6	material	-	-	-	-	-
 item	Plant_Coral_Model_Dead7	material	-	-	-	-	-
 item	Plant_Coral_Model_Green	material	2	-	-	-	-
-item	Plant_Coral_Model_Grey	material	1	-	-	-	-
+item	Plant_Coral_Model_Grey	material	2	-	-	-	-
 item	Plant_Coral_Model_Lime	material	2	-	-	-	-
-item	Plant_Coral_Model_Orange	material	1	-	-	-	-
+item	Plant_Coral_Model_Orange	material	2	-	-	-	-
 item	Plant_Coral_Model_Pink	material	2	-	-	-	-
 item	Plant_Coral_Model_Purple	material	2	-	-	-	-
 item	Plant_Coral_Model_Red	material	3	-	-	-	-
@@ -1593,35 +1595,42 @@ item	Plant_Crop_Mushroom_Block_Blue	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Blue_Branch	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Blue_Mycelium	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Blue_Trunk	material	1	-	-	-	-
+item	Plant_Crop_Mushroom_Block_Blue_Trunk_Full	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Brown	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Brown_Branch	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Brown_Mycelium	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Brown_Trunk	material	1	-	-	-	-
+item	Plant_Crop_Mushroom_Block_Brown_Trunk_Full	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Green	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Green_Branch	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Green_Mycelium	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Green_Trunk	material	1	-	-	-	-
+item	Plant_Crop_Mushroom_Block_Green_Trunk_Full	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Purple	material	3	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Purple_Branch	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Purple_Mycelium	material	3	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Purple_Trunk	material	-	-	-	-	-
+item	Plant_Crop_Mushroom_Block_Purple_Trunk_Full	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Red	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Red_Branch	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Red_Mycelium	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Red_Trunk	material	-	-	-	-	-
+item	Plant_Crop_Mushroom_Block_Red_Trunk_Full	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_White	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_White_Branch	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_White_Mycelium	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_White_Trunk	material	-	-	-	-	-
+item	Plant_Crop_Mushroom_Block_White_Trunk_Full	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Yellow	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Yellow_Branch	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Yellow_Mycelium	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Block_Yellow_Trunk	material	-	-	-	-	-
+item	Plant_Crop_Mushroom_Block_Yellow_Trunk_Full	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Boomshroom_Large	material	-	-	-	-	-
 item	Plant_Crop_Mushroom_Boomshroom_Small	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Cap_Brown	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Cap_Green	material	1	-	-	-	-
-item	Plant_Crop_Mushroom_Cap_Poison	material	1	-	-	-	-
+item	Plant_Crop_Mushroom_Cap_Poison	material	4	-	-	-	-
 item	Plant_Crop_Mushroom_Cap_Red	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Cap_White	material	1	-	-	-	-
 item	Plant_Crop_Mushroom_Common_Blue	material	1	-	-	-	-
@@ -1901,7 +1910,7 @@ item	Plant_Roots_Cave_Small	material	-	-	-	-	-
 item	Plant_Roots_Leafy	material	-	-	-	-	-
 item	Plant_Sapling_Amber	material	3	-	-	-	-
 item	Plant_Sapling_Apple	material	3	-	-	-	-
-item	Plant_Sapling_Ash	material	1	-	-	-	-
+item	Plant_Sapling_Ash	material	3	-	-	-	-
 item	Plant_Sapling_Aspen	material	1	-	-	-	-
 item	Plant_Sapling_Azure	material	3	-	-	-	-
 item	Plant_Sapling_Bamboo	material	3	-	-	-	-
@@ -1910,9 +1919,9 @@ item	Plant_Sapling_Beech	material	1	-	-	-	-
 item	Plant_Sapling_Birch	material	1	-	-	-	-
 item	Plant_Sapling_Bottletree	material	3	-	-	-	-
 item	Plant_Sapling_Camphor	material	1	-	-	-	-
-item	Plant_Sapling_Cedar	material	1	-	-	-	-
+item	Plant_Sapling_Cedar	material	3	-	-	-	-
 item	Plant_Sapling_Crystal	material	-	-	-	-	-
-item	Plant_Sapling_Dry	material	1	-	-	-	-
+item	Plant_Sapling_Dry	material	3	-	-	-	-
 item	Plant_Sapling_Fig_Blue	material	3	-	-	-	-
 item	Plant_Sapling_Fire	material	3	-	-	-	-
 item	Plant_Sapling_Gumboab	material	1	-	-	-	-
@@ -1920,18 +1929,18 @@ item	Plant_Sapling_Ice	material	3	-	-	-	-
 item	Plant_Sapling_Jungle	material	3	-	-	-	-
 item	Plant_Sapling_Maple	material	3	-	-	-	-
 item	Plant_Sapling_Oak	material	1	-	-	-	-
-item	Plant_Sapling_Palm	material	1	-	-	-	-
+item	Plant_Sapling_Palm	material	3	-	-	-	-
 item	Plant_Sapling_Palo	material	3	-	-	-	-
 item	Plant_Sapling_Petrified	material	3	-	-	-	-
 item	Plant_Sapling_Poisoned	material	-	-	-	-	-
-item	Plant_Sapling_Redwood	material	1	-	-	-	-
+item	Plant_Sapling_Redwood	material	3	-	-	-	-
 item	Plant_Sapling_Sadwillow	material	3	-	-	-	-
 item	Plant_Sapling_Sallow	material	3	-	-	-	-
 item	Plant_Sapling_Spiral	material	3	-	-	-	-
-item	Plant_Sapling_Spruce	material	1	-	-	-	-
-item	Plant_Sapling_Spruce_Frozen	material	1	-	-	-	-
+item	Plant_Sapling_Spruce	material	3	-	-	-	-
+item	Plant_Sapling_Spruce_Frozen	material	3	-	-	-	-
 item	Plant_Sapling_Stormbark	material	3	-	-	-	-
-item	Plant_Sapling_Windwillow	material	1	-	-	-	-
+item	Plant_Sapling_Windwillow	material	3	-	-	-	-
 item	Plant_Sapling_Wisteria_Wild	material	3	-	-	-	-
 item	Plant_Seaweed_Arid_Red	material	-	-	-	-	-
 item	Plant_Seaweed_Arid_Short	material	-	-	-	-	-
@@ -1989,13 +1998,13 @@ item	Plant_Seeds_Frostwood	material	-	-	-	-	-
 item	Plant_Seeds_Gumboab	material	-	-	-	-	-
 item	Plant_Seeds_Health1	material	2	-	-	-	-
 item	Plant_Seeds_Health2	material	1	-	-	-	-
-item	Plant_Seeds_Health3	material	3	-	-	-	-
+item	Plant_Seeds_Health3	material	4	-	-	-	-
 item	Plant_Seeds_Jungle	material	-	-	-	-	-
 item	Plant_Seeds_Lettuce	material	1	-	-	-	-
 item	Plant_Seeds_Lettuce_Eternal	material	1	-	-	-	-
 item	Plant_Seeds_Mana1	material	1	-	-	-	-
 item	Plant_Seeds_Mana2	material	1	-	-	-	-
-item	Plant_Seeds_Mana3	material	3	-	-	-	-
+item	Plant_Seeds_Mana3	material	4	-	-	-	-
 item	Plant_Seeds_Maple	material	-	-	-	-	-
 item	Plant_Seeds_Mushroom	material	-	-	-	-	-
 item	Plant_Seeds_Oak	material	-	-	-	-	-
@@ -2018,7 +2027,7 @@ item	Plant_Seeds_Sallow	material	-	-	-	-	-
 item	Plant_Seeds_Spiral	material	-	-	-	-	-
 item	Plant_Seeds_Stamina1	material	2	-	-	-	-
 item	Plant_Seeds_Stamina2	material	1	-	-	-	-
-item	Plant_Seeds_Stamina3	material	3	-	-	-	-
+item	Plant_Seeds_Stamina3	material	4	-	-	-	-
 item	Plant_Seeds_Stormbark	material	-	-	-	-	-
 item	Plant_Seeds_Sunflower	material	-	-	-	-	-
 item	Plant_Seeds_Test_Tree	material	-	-	-	-	-
@@ -2065,7 +2074,7 @@ item	Potion_Empty	consumable	1	-	-	-	-
 item	Potion_Empty_Large	consumable	1	-	-	-	-
 item	Potion_Empty_Small	consumable	1	-	-	-	-
 item	Potion_Health	consumable	1	-	-	-	-
-item	Potion_Health_Greater	consumable	3	-	-	-	-
+item	Potion_Health_Greater	consumable	4	-	-	-	-
 item	Potion_Health_Large	consumable	2	-	-	-	-
 item	Potion_Health_Lesser	consumable	2	-	-	-	-
 item	Potion_Health_Small	consumable	1	-	-	-	-
@@ -2090,12 +2099,12 @@ item	Potion_Regen_Stamina	consumable	1	-	-	-	-
 item	Potion_Regen_Stamina_Large	consumable	4	-	-	-	-
 item	Potion_Regen_Stamina_Small	consumable	-	-	-	-	-
 item	Potion_Signature	consumable	2	-	-	-	-
-item	Potion_Signature_Greater	consumable	3	-	-	-	-
+item	Potion_Signature_Greater	consumable	4	-	-	-	-
 item	Potion_Signature_Large	consumable	-	-	-	-	-
 item	Potion_Signature_Lesser	consumable	2	-	-	-	-
 item	Potion_Signature_Small	consumable	2	-	-	-	-
 item	Potion_Stamina	consumable	1	-	-	-	-
-item	Potion_Stamina_Greater	consumable	3	-	-	-	-
+item	Potion_Stamina_Greater	consumable	4	-	-	-	-
 item	Potion_Stamina_Large	consumable	-	-	-	-	-
 item	Potion_Stamina_Lesser	consumable	0	-	-	-	-
 item	Potion_Stamina_Small	consumable	2	-	-	-	-
@@ -2433,15 +2442,15 @@ item	Rock_Crystal_Yellow_Block	material	1	-	-	-	-
 item	Rock_Crystal_Yellow_Large	material	1	-	-	-	-
 item	Rock_Crystal_Yellow_Medium	material	1	-	-	-	-
 item	Rock_Crystal_Yellow_Small	material	1	-	-	-	-
-item	Rock_Dawnstone	material	1	-	-	-	-
-item	Rock_Dawnstone_Cobble	material	1	-	-	-	-
+item	Rock_Dawnstone	material	-	-	-	-	-
+item	Rock_Dawnstone_Cobble	material	-	-	-	-	-
 item	Rock_Dawnstone_Cobble_Half	material	-	-	-	-	-
 item	Rock_Dawnstone_Half	material	-	-	-	-	-
-item	Rock_Gem_Diamond	material	1	-	-	-	-
+item	Rock_Gem_Diamond	material	-	-	-	-	-
 item	Rock_Gem_Emerald	material	1	-	-	-	-
 item	Rock_Gem_Ruby	material	1	-	-	-	-
-item	Rock_Gem_Sapphire	material	1	-	-	-	-
-item	Rock_Gem_Topaz	material	3	-	-	-	-
+item	Rock_Gem_Sapphire	material	4	-	-	-	-
+item	Rock_Gem_Topaz	material	4	-	-	-	-
 item	Rock_Gem_Voidstone	material	-	-	-	-	-
 item	Rock_Gem_Zephyr	material	2	-	-	-	-
 item	Rock_Gold_Brick	material	1	-	-	-	-
@@ -2925,7 +2934,7 @@ item	Rubble_Chalk	material	-	-	-	-	-
 item	Rubble_Chalk_Medium	material	-	-	-	-	-
 item	Rubble_Dawnstone	material	-	-	-	-	-
 item	Rubble_Dawnstone_Medium	material	-	-	-	-	-
-item	Rubble_Ice	material	1	-	-	-	-
+item	Rubble_Ice	material	3	-	-	-	-
 item	Rubble_Ice_Medium	material	-	-	-	-	-
 item	Rubble_Lime	material	-	-	-	-	-
 item	Rubble_Lime_Medium	material	-	-	-	-	-
@@ -2935,9 +2944,9 @@ item	Rubble_Marble	material	1	-	-	-	-
 item	Rubble_Marble_Medium	material	-	-	-	-	-
 item	Rubble_Quartzite	material	1	-	-	-	-
 item	Rubble_Quartzite_Medium	material	-	-	-	-	-
-item	Rubble_Sandstone	material	1	-	-	-	-
+item	Rubble_Sandstone	material	2	-	-	-	-
 item	Rubble_Sandstone_Medium	material	-	-	-	-	-
-item	Rubble_Sandstone_Red	material	1	-	-	-	-
+item	Rubble_Sandstone_Red	material	2	-	-	-	-
 item	Rubble_Sandstone_Red_Medium	material	-	-	-	-	-
 item	Rubble_Sandstone_White	material	1	-	-	-	-
 item	Rubble_Sandstone_White_Medium	material	-	-	-	-	-
@@ -2989,7 +2998,7 @@ item	Soil_Clay_Brick_Beam	material	1	-	-	-	-
 item	Soil_Clay_Brick_Half	material	1	-	-	-	-
 item	Soil_Clay_Brick_Stairs	material	1	-	-	-	-
 item	Soil_Clay_Brick_Wall	material	1	-	-	-	-
-item	Soil_Clay_Cobble_Orange	material	1	-	-	-	-
+item	Soil_Clay_Cobble_Orange	material	-	-	-	-	-
 item	Soil_Clay_Cobble_Orange_Half	material	-	-	-	-	-
 item	Soil_Clay_Cobble_Orange_Stairs	material	-	-	-	-	-
 item	Soil_Clay_Cyan	material	-	-	-	-	-
@@ -3116,10 +3125,10 @@ item	Soil_Gravel_Half	material	1	-	-	-	-
 item	Soil_Gravel_Lime	material	-	-	-	-	-
 item	Soil_Gravel_Mossy	material	1	-	-	-	-
 item	Soil_Gravel_Mossy_Half	material	1	-	-	-	-
-item	Soil_Gravel_Sand	material	1	-	-	-	-
-item	Soil_Gravel_Sand_Half	material	1	-	-	-	-
-item	Soil_Gravel_Sand_Red	material	1	-	-	-	-
-item	Soil_Gravel_Sand_Red_Half	material	1	-	-	-	-
+item	Soil_Gravel_Sand	material	2	-	-	-	-
+item	Soil_Gravel_Sand_Half	material	2	-	-	-	-
+item	Soil_Gravel_Sand_Red	material	2	-	-	-	-
+item	Soil_Gravel_Sand_Red_Half	material	2	-	-	-	-
 item	Soil_Gravel_Sand_White	material	1	-	-	-	-
 item	Soil_Gravel_Sand_White_Half	material	1	-	-	-	-
 item	Soil_Hive	material	2	-	-	-	-
@@ -3294,7 +3303,7 @@ item	Trap_Ice	material	-	-	-	-	-
 item	Trap_Slate	material	-	-	-	-	-
 item	Tree_Sap_Glob	material	-	-	-	-	-
 item	Upgrade_Backpack_1	other	1	-	-	-	-
-item	Upgrade_Backpack_2	other	2	-	-	-	-
+item	Upgrade_Backpack_2	other	3	-	-	-	-
 item	Upgrade_Backpack_3	other	-	-	-	-	-
 item	Upgrade_Backpack_4	other	-	-	-	-	-
 item	Utility_Bag_Seed	other	-	-	-	-	-
@@ -3428,7 +3437,7 @@ item	Weapon_Daggers_Stone_Trork	weapon	1	0.5	-	-	-
 item	Weapon_Daggers_Thorium	weapon	2	1.02	-	-	-
 item	Weapon_Daggers_Void_Crystal	other	-	-	-	-	-
 item	Weapon_Dart_Tribal	weapon	-	-	-	-	-
-item	Weapon_Deployable_Healing_Totem	other	3	-	-	-	-
+item	Weapon_Deployable_Healing_Totem	other	4	-	-	-	-
 item	Weapon_Deployable_Slowness_Totem	other	3	-	-	-	-
 item	Weapon_Deployable_Turret	other	-	-	-	-	-
 item	Weapon_Flamethrower_Scrap	weapon	-	-	-	-	-
@@ -3540,7 +3549,7 @@ item	Weapon_Staff_Cobalt	other	-	-	-	-	-
 item	Weapon_Staff_Copper	other	-	-	-	-	-
 item	Weapon_Staff_Crystal_Fire_Trork	other	-	-	-	-	-
 item	Weapon_Staff_Crystal_Flame	weapon	2	-	-	-	-
-item	Weapon_Staff_Crystal_Ice	other	3	-	-	-	-
+item	Weapon_Staff_Crystal_Ice	other	4	-	-	-	-
 item	Weapon_Staff_Crystal_Purple	other	-	-	-	-	-
 item	Weapon_Staff_Crystal_Red	other	-	-	-	-	-
 item	Weapon_Staff_Doomed	other	-	-	-	-	-
@@ -3599,7 +3608,7 @@ item	Winter_Holiday_Wreath	material	1	-	-	-	-
 item	Wood_Amber_Branch_Corner	material	-	-	-	-	-
 item	Wood_Amber_Branch_Long	material	-	-	-	-	-
 item	Wood_Amber_Branch_Short	material	-	-	-	-	-
-item	Wood_Amber_Roots	material	1	-	-	-	-
+item	Wood_Amber_Roots	material	-	-	-	-	-
 item	Wood_Amber_Trunk	material	-	-	-	-	-
 item	Wood_Amber_Trunk_Full	material	-	-	-	-	-
 item	Wood_Amber_Trunk_Half	material	-	-	-	-	-
@@ -3801,19 +3810,19 @@ item	Wood_Fire_Trunk_Full	material	-	-	-	-	-
 item	Wood_Fire_Trunk_Half	material	4	-	-	-	-
 item	Wood_Fire_Trunk_Stairs	material	4	-	-	-	-
 item	Wood_Gnarled_Roots	material	-	-	-	-	-
-item	Wood_Goldenwood_Beam	material	1	-	-	-	-
-item	Wood_Goldenwood_Decorative	material	1	-	-	-	-
-item	Wood_Goldenwood_Fence	material	1	-	-	-	-
-item	Wood_Goldenwood_Fence_Gate	material	1	-	-	-	-
-item	Wood_Goldenwood_Ornate	material	1	-	-	-	-
-item	Wood_Goldenwood_Planks	material	1	-	-	-	-
-item	Wood_Goldenwood_Planks_Half	material	1	-	-	-	-
-item	Wood_Goldenwood_Roof	material	1	-	-	-	-
-item	Wood_Goldenwood_Roof_Flat	material	1	-	-	-	-
+item	Wood_Goldenwood_Beam	material	2	-	-	-	-
+item	Wood_Goldenwood_Decorative	material	2	-	-	-	-
+item	Wood_Goldenwood_Fence	material	2	-	-	-	-
+item	Wood_Goldenwood_Fence_Gate	material	2	-	-	-	-
+item	Wood_Goldenwood_Ornate	material	2	-	-	-	-
+item	Wood_Goldenwood_Planks	material	2	-	-	-	-
+item	Wood_Goldenwood_Planks_Half	material	2	-	-	-	-
+item	Wood_Goldenwood_Roof	material	2	-	-	-	-
+item	Wood_Goldenwood_Roof_Flat	material	2	-	-	-	-
 item	Wood_Goldenwood_Roof_Hollow	material	-	-	-	-	-
-item	Wood_Goldenwood_Roof_Shallow	material	1	-	-	-	-
-item	Wood_Goldenwood_Roof_Steep	material	1	-	-	-	-
-item	Wood_Goldenwood_Stairs	material	1	-	-	-	-
+item	Wood_Goldenwood_Roof_Shallow	material	2	-	-	-	-
+item	Wood_Goldenwood_Roof_Steep	material	2	-	-	-	-
+item	Wood_Goldenwood_Stairs	material	2	-	-	-	-
 item	Wood_Greenwood_Beam	material	2	-	-	-	-
 item	Wood_Greenwood_Decorative	material	2	-	-	-	-
 item	Wood_Greenwood_Fence	material	2	-	-	-	-
@@ -3897,10 +3906,10 @@ item	Wood_Palm_Branch_Corner	material	-	-	-	-	-
 item	Wood_Palm_Branch_Long	material	-	-	-	-	-
 item	Wood_Palm_Branch_Short	material	-	-	-	-	-
 item	Wood_Palm_Roots	material	-	-	-	-	-
-item	Wood_Palm_Trunk	material	1	-	-	-	-
+item	Wood_Palm_Trunk	material	2	-	-	-	-
 item	Wood_Palm_Trunk_Full	material	-	-	-	-	-
-item	Wood_Palm_Trunk_Half	material	1	-	-	-	-
-item	Wood_Palm_Trunk_Stairs	material	1	-	-	-	-
+item	Wood_Palm_Trunk_Half	material	2	-	-	-	-
+item	Wood_Palm_Trunk_Stairs	material	2	-	-	-	-
 item	Wood_Palo_Branch_Corner	material	-	-	-	-	-
 item	Wood_Palo_Branch_Long	material	-	-	-	-	-
 item	Wood_Palo_Branch_Short	material	-	-	-	-	-
@@ -3920,7 +3929,7 @@ item	Wood_Petrified_Trunk_Stairs	material	4	-	-	-	-
 item	Wood_Poisoned_Branch_Corner	material	-	-	-	-	-
 item	Wood_Poisoned_Branch_Long	material	-	-	-	-	-
 item	Wood_Poisoned_Branch_Short	material	-	-	-	-	-
-item	Wood_Poisoned_Roots	material	1	-	-	-	-
+item	Wood_Poisoned_Roots	material	4	-	-	-	-
 item	Wood_Poisoned_Trunk	material	1	-	-	-	-
 item	Wood_Poisoned_Trunk_Full	material	-	-	-	-	-
 item	Wood_Poisoned_Trunk_Half	material	1	-	-	-	-
@@ -4040,42 +4049,41 @@ item	Wood_Wisteria_Wild_Trunk_Full	material	-	-	-	-	-
 item	Wood_Wisteria_Wild_Trunk_Half	material	-	-	-	-	-
 item	Wood_Wisteria_Wild_Trunk_Stairs	material	-	-	-	-	-
 amount	Ingredient_Bar_Adamantite	178
-amount	Ingredient_Bar_Cobalt	5
+amount	Ingredient_Bar_Cobalt	227
 amount	Ingredient_Bar_Copper	133
 amount	Ingredient_Bar_Gold	43
 amount	Ingredient_Bar_Iron	159
 amount	Ingredient_Bar_Silver	23
-amount	Ingredient_Bar_Thorium	147
+amount	Ingredient_Bar_Thorium	142
 amount	Ingredient_Bone_Fragment	20
-amount	Ingredient_Charcoal	1
 amount	Ingredient_Chitin_Sturdy	25
-amount	Ingredient_Fabric_Scrap_Cindercloth	120
+amount	Ingredient_Fabric_Scrap_Cindercloth	175
 amount	Ingredient_Fabric_Scrap_Linen	72
-amount	Ingredient_Fabric_Scrap_Shadoweave	175
+amount	Ingredient_Fabric_Scrap_Shadoweave	145
 amount	Ingredient_Fibre	91
 amount	Ingredient_Fire_Essence	20
 amount	Ingredient_Hide_Heavy	5
 amount	Ingredient_Hide_Light	65
 amount	Ingredient_Hide_Medium	24
-amount	Ingredient_Ice_Essence	60
+amount	Ingredient_Ice_Essence	40
 amount	Ingredient_Leather_Heavy	5
 amount	Ingredient_Leather_Light	62
 amount	Ingredient_Leather_Medium	24
 amount	Ingredient_Life_Essence	240
 amount	Ingredient_Life_Essence_Concentrated	3
-amount	Ingredient_Poop	74
+amount	Ingredient_Poop	10
 amount	Ingredient_Powder_Boom	1
 amount	Ingredient_Sac_Venom	45
 amount	Ingredient_Stick	17
 amount	Ingredient_Void_Essence	20
 amount	Ingredient_Voidheart	3
 amount	Ore_Adamantite	178
-amount	Ore_Cobalt	5
+amount	Ore_Cobalt	227
 amount	Ore_Copper	133
 amount	Ore_Gold	43
 amount	Ore_Iron	159
 amount	Ore_Silver	23
-amount	Ore_Thorium	147
+amount	Ore_Thorium	142
 amount	Plant_Crop_Aubergine_Item	10
 amount	Plant_Crop_Carrot_Item	20
 amount	Plant_Crop_Cauliflower_Item	10
@@ -4097,7 +4105,6 @@ amount	Plant_Crop_Mushroom_Block_Purple_Mycelium	10
 amount	Plant_Crop_Mushroom_Block_Red	10
 amount	Plant_Crop_Mushroom_Block_Yellow	10
 amount	Plant_Crop_Mushroom_Block_Yellow_Mycelium	10
-amount	Plant_Crop_Mushroom_Boomshroom_Small	2
 amount	Plant_Crop_Mushroom_Cap_Brown	10
 amount	Plant_Crop_Mushroom_Cap_Poison	10
 amount	Plant_Crop_Mushroom_Cap_Red	10
@@ -4131,59 +4138,59 @@ amount	Plant_Fruit_Pinkberry	5
 amount	Plant_Fruit_Poison	5
 amount	Plant_Fruit_Spiral	5
 amount	Plant_Fruit_Windwillow	5
-amount	Rock_Basalt	64
-amount	Rock_Basalt_Cobble	64
-amount	Rock_Basalt_Cobble_Half	64
-amount	Rock_Basalt_Half	64
-amount	Rock_Calcite	64
-amount	Rock_Calcite_Cobble_Half	64
-amount	Rock_Calcite_Half	64
-amount	Rock_Chalk	64
-amount	Rock_Chalk_Cobble_Half	64
-amount	Rock_Chalk_Half	64
+amount	Rock_Basalt	54
+amount	Rock_Basalt_Cobble	54
+amount	Rock_Basalt_Cobble_Half	54
+amount	Rock_Basalt_Half	54
+amount	Rock_Calcite	54
+amount	Rock_Calcite_Cobble_Half	54
+amount	Rock_Calcite_Half	54
+amount	Rock_Chalk	54
+amount	Rock_Chalk_Cobble_Half	54
+amount	Rock_Chalk_Half	54
 amount	Rock_Gem_Emerald	1
 amount	Rock_Gem_Ruby	1
 amount	Rock_Gem_Sapphire	2
 amount	Rock_Gem_Zephyr	1
-amount	Rock_Magma_Cooled	64
-amount	Rock_Magma_Cooled_Cobble_Half	64
-amount	Rock_Marble	64
-amount	Rock_Marble_Cobble	64
-amount	Rock_Marble_Cobble_Half	64
-amount	Rock_Marble_Half	64
-amount	Rock_Quartzite	64
-amount	Rock_Quartzite_Cobble	64
-amount	Rock_Quartzite_Cobble_Half	64
-amount	Rock_Quartzite_Half	64
-amount	Rock_Sandstone	64
-amount	Rock_Sandstone_Cobble	64
-amount	Rock_Sandstone_Cobble_Half	64
-amount	Rock_Sandstone_Half	64
-amount	Rock_Sandstone_Red	64
-amount	Rock_Sandstone_Red_Cobble	64
-amount	Rock_Sandstone_Red_Cobble_Half	64
-amount	Rock_Sandstone_Red_Half	64
-amount	Rock_Sandstone_White	64
-amount	Rock_Sandstone_White_Cobble	64
-amount	Rock_Sandstone_White_Cobble_Half	64
-amount	Rock_Sandstone_White_Half	64
-amount	Rock_Shale	64
-amount	Rock_Shale_Cobble	64
-amount	Rock_Shale_Cobble_Half	64
-amount	Rock_Shale_Half	64
-amount	Rock_Slate	64
-amount	Rock_Slate_Cobble	64
-amount	Rock_Slate_Cobble_Half	64
-amount	Rock_Slate_Half	64
-amount	Rock_Stone_Aqua	64
-amount	Rock_Stone_Brick_Mossy	64
-amount	Rock_Stone_Cobble	64
-amount	Rock_Stone_Cobble_Half	64
-amount	Rock_Stone_Cobble_Mossy	64
-amount	Rock_Volcanic	64
-amount	Rock_Volcanic_Cobble	64
-amount	Rock_Volcanic_Cobble_Half	64
-amount	Rock_Volcanic_Half	64
+amount	Rock_Magma_Cooled	54
+amount	Rock_Magma_Cooled_Cobble_Half	54
+amount	Rock_Marble	54
+amount	Rock_Marble_Cobble	54
+amount	Rock_Marble_Cobble_Half	54
+amount	Rock_Marble_Half	54
+amount	Rock_Quartzite	54
+amount	Rock_Quartzite_Cobble	54
+amount	Rock_Quartzite_Cobble_Half	54
+amount	Rock_Quartzite_Half	54
+amount	Rock_Sandstone	54
+amount	Rock_Sandstone_Cobble	54
+amount	Rock_Sandstone_Cobble_Half	54
+amount	Rock_Sandstone_Half	54
+amount	Rock_Sandstone_Red	54
+amount	Rock_Sandstone_Red_Cobble	54
+amount	Rock_Sandstone_Red_Cobble_Half	54
+amount	Rock_Sandstone_Red_Half	54
+amount	Rock_Sandstone_White	54
+amount	Rock_Sandstone_White_Cobble	54
+amount	Rock_Sandstone_White_Cobble_Half	54
+amount	Rock_Sandstone_White_Half	54
+amount	Rock_Shale	54
+amount	Rock_Shale_Cobble	54
+amount	Rock_Shale_Cobble_Half	54
+amount	Rock_Shale_Half	54
+amount	Rock_Slate	54
+amount	Rock_Slate_Cobble	54
+amount	Rock_Slate_Cobble_Half	54
+amount	Rock_Slate_Half	54
+amount	Rock_Stone_Aqua	54
+amount	Rock_Stone_Brick_Mossy	54
+amount	Rock_Stone_Cobble	54
+amount	Rock_Stone_Cobble_Half	54
+amount	Rock_Stone_Cobble_Mossy	54
+amount	Rock_Volcanic	54
+amount	Rock_Volcanic_Cobble	54
+amount	Rock_Volcanic_Cobble_Half	54
+amount	Rock_Volcanic_Half	54
 amount	Rubble_Basalt	12
 amount	Rubble_Calcite	12
 amount	Rubble_Marble	12
@@ -4196,31 +4203,31 @@ amount	Rubble_Slate	12
 amount	Rubble_Stone	12
 amount	Rubble_Stone_Mossy	12
 amount	Rubble_Volcanic	12
-amount	Wood_Ash_Trunk	137
-amount	Wood_Aspen_Trunk	142
-amount	Wood_Azure_Trunk	237
-amount	Wood_Bamboo_Trunk	137
-amount	Wood_Banyan_Trunk	142
-amount	Wood_Beech_Trunk	142
-amount	Wood_Birch_Trunk	147
-amount	Wood_Bottletree_Trunk	137
-amount	Wood_Burnt_Trunk	137
-amount	Wood_Camphor_Trunk	147
-amount	Wood_Cedar_Trunk	137
-amount	Wood_Crystal_Trunk	137
-amount	Wood_Dry_Trunk	137
-amount	Wood_Fig_Blue_Trunk	137
-amount	Wood_Fir_Trunk	137
-amount	Wood_Fire_Trunk	137
-amount	Wood_Gumboab_Trunk	147
-amount	Wood_Jungle_Trunk	137
-amount	Wood_Maple_Trunk	137
-amount	Wood_Oak_Trunk	137
-amount	Wood_Palm_Trunk	137
-amount	Wood_Palo_Trunk	137
-amount	Wood_Petrified_Trunk	137
-amount	Wood_Poisoned_Trunk	137
-amount	Wood_Redwood_Trunk	137
-amount	Wood_Sallow_Trunk	137
-amount	Wood_Spiral_Trunk	137
-amount	Wood_Windwillow_Trunk	137
+amount	Wood_Ash_Trunk	125
+amount	Wood_Aspen_Trunk	130
+amount	Wood_Azure_Trunk	225
+amount	Wood_Bamboo_Trunk	125
+amount	Wood_Banyan_Trunk	130
+amount	Wood_Beech_Trunk	130
+amount	Wood_Birch_Trunk	135
+amount	Wood_Bottletree_Trunk	125
+amount	Wood_Burnt_Trunk	125
+amount	Wood_Camphor_Trunk	135
+amount	Wood_Cedar_Trunk	125
+amount	Wood_Crystal_Trunk	125
+amount	Wood_Dry_Trunk	125
+amount	Wood_Fig_Blue_Trunk	125
+amount	Wood_Fir_Trunk	125
+amount	Wood_Fire_Trunk	125
+amount	Wood_Gumboab_Trunk	135
+amount	Wood_Jungle_Trunk	125
+amount	Wood_Maple_Trunk	125
+amount	Wood_Oak_Trunk	125
+amount	Wood_Palm_Trunk	125
+amount	Wood_Palo_Trunk	125
+amount	Wood_Petrified_Trunk	125
+amount	Wood_Poisoned_Trunk	125
+amount	Wood_Redwood_Trunk	125
+amount	Wood_Sallow_Trunk	125
+amount	Wood_Spiral_Trunk	125
+amount	Wood_Windwillow_Trunk	125

@@ -63,11 +63,13 @@ public final class LibraryConditions implements ConditionPort {
         Map.entry("health", "Health"), Map.entry("time_of_day", "Time of day"), Map.entry("distance", "Distance"),
         Map.entry("in_area", "In an area"), Map.entry("player_online", "Player online"), Map.entry("is_night", "Night"),
         Map.entry("weather", "Weather"), Map.entry("zone", "Zone"), Map.entry("in_fluid", "In a fluid"), Map.entry("near_fluid", "Near a fluid"),
-        Map.entry("near_entity", "Creatures nearby"), Map.entry("wielding", "Holding"), Map.entry("wearing", "Wearing"));
+        Map.entry("near_entity", "Creatures nearby"), Map.entry("wielding", "Holding"), Map.entry("wearing", "Wearing"),
+        Map.entry("allied", "An ally"), Map.entry("hostile", "An enemy"), Map.entry("noncombatant", "A noncombatant"));
 
     /** A shared field's title and hint, by name; a field not listed is titled by its name. */
     private static final Map<String, String[]> FIELDS = Map.ofEntries(
         Map.entry("subject", new String[] {"Who", "a name or a placeholder; blank is {self}, you"}),
+        Map.entry("with", new String[] {"Of whom", "a name or a placeholder; blank is {self}, you"}),
         Map.entry("item", new String[] {"Item", "an item id such as Rock_Stone, or pick Tag for an item tag"}),
         Map.entry("tag", new String[] {"Creature", "an entity tag such as core:hostile, or pick Id for a creature id"}),
         Map.entry("op", new String[] {"Compare", ""}),

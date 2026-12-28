@@ -309,10 +309,24 @@ public final class CommandDeckPlugin extends JavaPlugin {
                     r.stats().id(), points(r.rating().points()), r.rating().zone(), points(r.fresh().points()));
             }
             for (hledjolf.power.HytaleItems.Rated r : pass.items().values()) {
-                // An item whose stats the method can't grade is unrated; it's named once per start, so its mod can be found.
+                // A mod's item whose stats the method can't grade is unrated; it's named once per start, so its mod can be
+                // found. The game's own (a debug chestpiece that takes no damage) are unrated in the table too: not named.
                 String why = r.fresh() != null ? r.fresh().reason() : r.rating().reason();
-                if (!powerListed && why != null && why.startsWith(hledjolf.power.HytaleItems.UNGRADABLE))
+                if (!powerListed && !r.stats().vanilla() && why != null && why.startsWith(hledjolf.power.HytaleItems.UNGRADABLE))
                     getLogger().atWarning().log("[CommandDeck] power: %s is unrated: %s", r.stats().id(), why);
+            }
+            // Armor rated without some of its stats: the first five named once per start, then how many.
+            List<String> partial = new ArrayList<>();
+            for (hledjolf.power.HytaleItems.Rated r : pass.items().values()) {
+                String why = r.rating().reason();
+                if (why != null && why.startsWith(hledjolf.power.HytaleItems.PARTIAL))
+                    partial.add(r.stats().id() + " (" + why.substring(hledjolf.power.HytaleItems.PARTIAL.length()).replace(",", ", ") + ")");
+            }
+            if (!powerListed && !partial.isEmpty()) {
+                java.util.Collections.sort(partial);
+                getLogger().atInfo().log("[CommandDeck] power: %d armor pieces are rated from Health and Physical only; they also change: %s%s",
+                    partial.size(), String.join("; ", partial.subList(0, Math.min(5, partial.size()))),
+                    partial.size() > 5 ? "; and " + (partial.size() - 5) + " more" : "");
             }
             powerListed = true;
             getLogger().atInfo().log("[CommandDeck] power ratings: %d items rated in %d ms (reading %d ms; %d vanilla, %d mod, %d vanilla not in the"
@@ -361,17 +375,35 @@ public final class CommandDeckPlugin extends JavaPlugin {
     public boolean onSettingsChanged(Map<String, Object> changed) {
         String problem = settings.load(getDataDirectory().resolve("config.json"));
         if (problem != null) getLogger().atWarning().log("[CommandDeck] %s", problem);
-        applySettings();
+        // The ratings changed with the caps: what the loader judged with the old ones is judged again.
+        if (applySettings() && content != null) content.powerChangedElsewhere();
         getLogger().atInfo().log("[CommandDeck] settings applied: %s", String.join(", ", changed.keySet()));
         return true;
     }
 
-    private void applySettings() {
+    /** @return whether the power ratings were made again, because the caps were turned on or off */
+    private boolean applySettings() {
         deck.setLimits(settings.limits());
         work.service.limits(settings.workLimits());
         if (watches != null) watches.limits(settings.watchLimits());
         if (events != null) events.bus.limits(settings.eventLimits());
         deck.setEnabled(settings.enabled());
+        // Caps are on unless the operator lets every extra through (LootPowerOptIn): then a mod's declaration of its own
+        // items counts as written, and otherwise it can't rate an item lower than the scale does.
+        boolean capsOn = !settings.loot().powerOptIn();
+        if (power == null || power.caps() == capsOn) return false;
+        boolean rerated = power.caps(capsOn);
+        getLogger().atInfo().log("[CommandDeck] power: caps are %s (LootPowerOptIn %s), so an item its mod declares lower than the scale rates it"
+            + " is rated %s", capsOn ? "on" : "off", capsOn ? "off" : "on", capsOn ? "by the scale" : "as declared");
+        logOverruled();
+        return rerated;
+    }
+
+    /** The declared items rated by the scale instead, because caps are on: one line, when there are any. */
+    private void logOverruled() {
+        List<String> over = power == null ? List.of() : power.overruled();
+        if (!over.isEmpty()) getLogger().atInfo().log("[CommandDeck] power: rated by the scale, not as their mods declare: %s"
+            + " (declared lower than the scale rates them, and caps are on; LootPowerOptIn turns caps off)", String.join(", ", over));
     }
 
     private String load() {

@@ -11,7 +11,8 @@ import java.util.Set;
  *     world doesn't give)
  * @param flags what else is known: {@link #DECLARED}, {@link #EFFECT}, {@link #COSMETIC}, {@link #ANOMALY}, {@link #UNRATED}, {@link #CLIFF},
  *     {@link #PROVISIONAL}, {@link #MOBILITY}, {@link #ESCAPE}
- * @param reason why it's unrated, or {@code cliff:<part>} for a cliff; null when there's nothing to say
+ * @param reason why it's unrated, or {@code cliff:<part>} for a cliff, or (since 1.4.6) {@code partial:<stat>,<stat>} for
+ *     armor rated without some of its stats; null when there's nothing to say
  * @param scaleVersion the {@code format_version} of the scale that rated it
  */
 public record Rating(Double points, Integer zone, Set<String> flags, String reason, String scaleVersion) {
@@ -33,6 +34,10 @@ public record Rating(Double points, Integer zone, Set<String> flags, String reas
     public static final String MOBILITY = "mobility";
     /** Lets its bearer leave a fight. */
     public static final String ESCAPE = "escape";
+    /** Since 1.4.6: armor that leaves its wearer weaker than bare, rated at the bottom of the scale (0 points, zone 1). */
+    public static final String PENALTY = "penalty";
+    /** Since 1.4.6: armor rated from Health and Physical alone; the reason names the stats it also changes. */
+    public static final String PARTIAL = "partial";
 
     public Rating {
         flags = Set.copyOf(flags);

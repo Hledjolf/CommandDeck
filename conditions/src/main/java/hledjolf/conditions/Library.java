@@ -12,6 +12,7 @@ import hledjolf.conditions.api.Evaluation;
 import hledjolf.conditions.api.Evaluator;
 import hledjolf.conditions.api.Owner;
 import hledjolf.conditions.api.OwnerSource;
+import hledjolf.conditions.api.RelationSource;
 import hledjolf.conditions.api.Problem;
 import hledjolf.conditions.api.Registered;
 import hledjolf.conditions.api.RegistryEntry;
@@ -39,7 +40,7 @@ import java.util.function.Supplier;
  * game's thread.
  */
 public final class Library implements Conditions {
-    public static final String API_VERSION = "1.2";
+    public static final String API_VERSION = "1.3";
 
     /** The owner of what the library registers for itself. */
     static final String OWN = "library";
@@ -73,6 +74,8 @@ public final class Library implements Conditions {
     private final Map<String, Registration> types = new ConcurrentHashMap<>();
     private final Map<String, String> namespaces = new ConcurrentHashMap<>();
     private final Map<String, OwnerSource> ownerSources = new LinkedHashMap<>();
+    /** Since API 1.3: one relation source per mod, asked in the order they first registered. */
+    private final Map<String, RelationSource> relationSources = new LinkedHashMap<>();
     private final Map<String, Integer> lateStreak = new ConcurrentHashMap<>();
     private final Registries registries = new Registries();
     private final SharedTypes sharedTypes;
@@ -171,6 +174,27 @@ public final class Library implements Conditions {
         if (owner == null || owner.isBlank() || source == null) return Registered.refused("invalid: owner and source are required");
         ownerSources.put(owner, source);
         return Registered.accepted();
+    }
+
+    /** Since API 1.3. A second source from the same owner replaces the first, keeping its place in the order. */
+    @Override
+    public synchronized Registered registerRelationSource(String owner, RelationSource source) {
+        if (owner == null || owner.isBlank() || source == null) return Registered.refused("invalid: owner and source are required");
+        relationSources.put(owner, source);
+        return Registered.accepted();
+    }
+
+    /** The first answer that isn't UNKNOWN from the relation sources, in registration order; UNKNOWN when none knows. */
+    Answer askRelations(java.util.function.Function<RelationSource, Answer> question, String what) {
+        List<Map.Entry<String, RelationSource>> sources;
+        synchronized (this) {
+            sources = new ArrayList<>(relationSources.entrySet());
+        }
+        for (Map.Entry<String, RelationSource> s : sources) {
+            Answer a = timed(s.getKey(), "its relation source (" + what + ")", () -> question.apply(s.getValue()));
+            if (a != null && a != Answer.UNKNOWN) return a;
+        }
+        return Answer.UNKNOWN;
     }
 
     // ---- since 1.2: places, selectors, the block index and watches ---------------------------------------------
@@ -479,7 +503,7 @@ public final class Library implements Conditions {
 
     private boolean answered(String type) {
         if (type.equals("counter") || isLogic(type)) return true;
-        return facts != null && facts.answers().contains(type);
+        return facts != null && (facts.answers().contains(type) || Relations.TYPES.contains(type));
     }
 
     /** Fractions have at most 3 decimals within ±10^11; whole numbers lie within ±2^53. */

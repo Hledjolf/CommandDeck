@@ -14,7 +14,7 @@ public interface Conditions {
         return Installed.current();
     }
 
-    /** {@code "1.2"} from CommandDeck 1.4. */
+    /** {@code "1.2"} from CommandDeck 1.4, {@code "1.3"} from CommandDeck 1.4.6. */
     String apiVersion();
 
     Registered registerType(TypeRegistration registration);
@@ -42,6 +42,13 @@ public interface Conditions {
 
     /** A place source for one namespace: the first mod to register it keeps it. */
     Registered registerPlaceSource(String namespace, String owner, PlaceSource source);
+
+    /**
+     * Since API 1.3 (CommandDeck 1.4.6): who is on whose side, for {@code allied}, {@code hostile} and
+     * {@code noncombatant}. Sources are asked in the order they registered; one per mod, and a second from the same
+     * owner replaces the first.
+     */
+    Registered registerRelationSource(String owner, RelationSource source);
 
     /** A named selector ({@code <namespace>:<name>}), usable anywhere a selector goes. Same name and owner replaces. */
     Registered registerSelector(String name, String owner, String selectorJson);

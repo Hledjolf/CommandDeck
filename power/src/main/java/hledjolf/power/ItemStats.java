@@ -73,6 +73,23 @@ public record ItemStats(String id, boolean vanilla, List<String> categories, boo
      * @param slot Head, Chest, Hands or Legs (Hytale's names), or null
      * @param physical its Physical resistance, the sum of its percent modifiers (0 to 1)
      * @param health its Health bonus, the sum of its modifiers
+     * @param uncounted (since 1.4.6) the other stats it changes, which the method doesn't count: stamina, speed, mana,
+     *     another kind of resistance
+     * @param projectile (since 1.4.6) its Projectile resistance, the sum of its percent modifiers (0 to 1). It isn't
+     *     graded: up to what iron's piece in the same slot has, it isn't counted as uncounted either, because iron, the
+     *     scale's anchor, carries it too; more than iron's is
      */
-    public record Armor(String slot, double physical, double health) {}
+    public record Armor(String slot, double physical, double health, List<String> uncounted, double projectile) {
+        public Armor {
+            uncounted = List.copyOf(uncounted);
+        }
+
+        public Armor(String slot, double physical, double health, List<String> uncounted) {
+            this(slot, physical, health, uncounted, 0);
+        }
+
+        public Armor(String slot, double physical, double health) {
+            this(slot, physical, health, List.of());
+        }
+    }
 }

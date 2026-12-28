@@ -91,6 +91,15 @@ public interface GameFacts {
 
     default Boolean alive(String subject) { return null; }
 
+    /** Since conditions 1.4: the game won't let this entity be damaged. Null when it can't say. */
+    default Boolean invulnerable(String subject) { return null; }
+
+    /** Since conditions 1.4: the NPC's own attitude toward the other entity is hostile. Null when it can't say. */
+    default Boolean hostileToward(String npc, String other) { return null; }
+
+    /** Since conditions 1.4: players may hurt each other in this world. Null when it can't say. */
+    default Boolean pvp(String world) { return null; }
+
     /** Players on the server, or in that world. */
     default Long playersOnline(String world) { return null; }
 

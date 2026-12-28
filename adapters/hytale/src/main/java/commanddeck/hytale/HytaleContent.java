@@ -232,6 +232,9 @@ final class HytaleContent implements LoaderService.Host {
                     log.atInfo().log("[CommandDeck] power: %s", declared.isEmpty() ? "no item's power is declared now"
                         : (declared.size() == 1 ? "1 item rated as its mod declares (" : declared.size() + " items rated as their mods declare (")
                             + String.join(", ", by) + ")");
+                    List<String> over = power.overruled();
+                    if (!over.isEmpty()) log.atInfo().log("[CommandDeck] power: of those, rated by the scale instead: %s (declared lower than"
+                        + " the scale rates them, and caps are on; LootPowerOptIn turns caps off)", String.join(", ", over));
                 }
             }));
         must(FormatSpec.of(HytaleEvents.SELF, SIDECAR, "1.*").alsoNamed("commanddeck.commands").folder("commanddeck/commands.json").entries(Entries.whole("/mod/id")).kind("sidecar")
@@ -260,6 +263,12 @@ final class HytaleContent implements LoaderService.Host {
      */
     void judgeAgainIfPowerChanged() {
         if (powerChanged.compareAndSet(true, false)) service.loadNow(false);
+    }
+
+    /** The ratings changed outside a hand-over (the caps were turned on or off): what was judged with them is judged again soon. */
+    void powerChangedElsewhere() {
+        powerChanged.set(true);
+        HytaleServer.get().getTaskScheduler().schedule(this::judgeAgainIfPowerChanged, 1, TimeUnit.SECONDS);
     }
 
     /** The fields of a {@code commanddeck.power} entry: 1.0's {@code for_show}, and 1.1's {@code zone} and {@code points}. */

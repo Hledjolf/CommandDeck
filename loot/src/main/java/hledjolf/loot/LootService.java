@@ -8,6 +8,7 @@ import hledjolf.loot.api.ItemCount;
 import hledjolf.loot.api.Loot;
 import hledjolf.loot.api.Odds;
 import hledjolf.loot.api.Registered;
+import hledjolf.loot.api.Roll;
 import hledjolf.loot.api.Source;
 import hledjolf.power.api.Power;
 import java.util.ArrayList;
@@ -32,7 +33,7 @@ import java.util.function.Supplier;
  * thread; a drop is applied on the thread the game drops it on, and each drop works on its own copy of the rules.
  */
 public final class LootService implements Loot {
-    public static final String API_VERSION = "1.1";
+    public static final String API_VERSION = "1.2";
     /** The owner of the rules in the server's {@code loot} folder. */
     public static final String SERVER = "server";
     /** The server files' format and version. */
@@ -706,7 +707,31 @@ public final class LootService implements Loot {
 
     @Override
     public List<ItemCount> roll(String owner, String listId, String actor, String world, BlockPos pos) {
-        if (owner == null || owner.isBlank() || listId == null) return List.of();
+        Outcome out = rollList(owner, listId, actor, world, pos);
+        return out == null ? List.of() : out.stacks();
+    }
+
+    @Override
+    public Roll rollWithheld(String owner, String listId, String actor, String world, BlockPos pos) {
+        Outcome out = rollList(owner, listId, actor, world, pos);
+        if (out == null) return new Roll(List.of(), List.of());
+        List<hledjolf.loot.api.Withheld> held = new ArrayList<>();
+        for (Withheld w : out.withheld()) {
+            // Only the power check withholds: an item that isn't in this game is the list's own mistake, and logged as such.
+            hledjolf.loot.api.Withheld.Reason why = switch (w.why()) {
+                case OVER_BUDGET -> hledjolf.loot.api.Withheld.Reason.OVER_BUDGET;
+                case UNRATABLE -> hledjolf.loot.api.Withheld.Reason.UNRATABLE;
+                case UNKNOWN_ZONE -> hledjolf.loot.api.Withheld.Reason.UNKNOWN_ZONE;
+                case NO_SUCH_ITEM -> null;
+            };
+            if (why != null && w.count() > 0) held.add(new hledjolf.loot.api.Withheld(w.item(), w.count(), why, w.rule()));
+        }
+        return new Roll(out.stacks(), held);
+    }
+
+    /** A list rolled for a mod, with every rule on it applied, and told of; null when the call names no owner or list. */
+    private Outcome rollList(String owner, String listId, String actor, String world, BlockPos pos) {
+        if (owner == null || owner.isBlank() || listId == null) return null;
         Drop drop = new Drop(Source.list(listId).at(world, pos), actor, null, world, pos, null);
         Outcome out = apply(drop);
         Rolled r = rolled;
@@ -717,7 +742,7 @@ public final class LootService implements Loot {
                 logOnce("loot: telling of a roll failed: " + e);
             }
         }
-        return out.stacks();
+        return out;
     }
 
     /** Logs a message the first time it's seen. */

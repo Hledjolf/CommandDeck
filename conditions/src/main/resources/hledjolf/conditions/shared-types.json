@@ -789,6 +789,65 @@
     }
    }
   },
+  "allied": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.4.6",
+   "properties": {
+    "type": {
+     "const": "allied"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    },
+    "with": {
+     "type": "string",
+     "default": "{self}"
+    }
+   }
+  },
+  "hostile": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.4.6",
+   "properties": {
+    "type": {
+     "const": "hostile"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    },
+    "with": {
+     "type": "string",
+     "default": "{self}"
+    }
+   }
+  },
+  "noncombatant": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "x-since": "1.4.6",
+   "properties": {
+    "type": {
+     "const": "noncombatant"
+    },
+    "subject": {
+     "type": "string",
+     "default": "{self}"
+    }
+   }
+  },
   "all": {
    "type": "object",
    "required": [
@@ -921,6 +980,15 @@
     },
     {
      "$ref": "#/$defs/light_level"
+    },
+    {
+     "$ref": "#/$defs/allied"
+    },
+    {
+     "$ref": "#/$defs/hostile"
+    },
+    {
+     "$ref": "#/$defs/noncombatant"
     },
     {
      "$ref": "#/$defs/near"

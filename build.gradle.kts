@@ -4,10 +4,10 @@ plugins { base }
 
 // The dev build is <releaseVersion>+dev.<count>; `gradlew release` builds <releaseVersion> itself (see "release"
 // below).
-val releaseVersion = "1.4.5"
+val releaseVersion = "1.4.6"
 // What the release is, for release.json (MOD-FOLDER-STANDARD.md, "Test, build, release"): compatibility (a game
 // update), feature or fix. Check it before each release candidate: it still says the last release's.
-val releaseKind = "fix"
+val releaseKind = "feature"
 
 // ---- Dev build version (MOD-FOLDER-STANDARD.md 1.28, "Dev builds"). Copy this block into another mod's
 // build.gradle.kts as it is, from CommandDeck's build.gradle.kts; set releaseVersion above it, and put the
@@ -270,10 +270,10 @@ val releaseRecords = tasks.register("releaseRecords") {
   "tests": {"unit": "pending", "scenarios": "pending", "playtest": "pending", "linkcheck": "pending"},
   "changelog": "CHANGES.md",
   "implements": {"commanddeck.integration": "1.2", "commanddeck.sidecar": "1.1", "commanddeck.macro": "1.2",
-                 "commanddeck.conditions": "1.2", "commanddeck.conditions-api": "1.2",
-                 "commanddeck.work": "1.1", "commanddeck.power": "1.1",
+                 "commanddeck.conditions": "1.4", "commanddeck.conditions-api": "1.3",
+                 "commanddeck.work": "1.1", "commanddeck.power": "1.2",
                  "commanddeck.blocks": "1.0", "commanddeck.events": "1.1", "commanddeck.deed": "1.0",
-                 "commanddeck.loot": "1.1", "commanddeck.bonus": "1.0", "commanddeck.loader": "1.0"},
+                 "commanddeck.loot": "1.2", "commanddeck.bonus": "1.0", "commanddeck.loader": "1.0"},
   "artifacts": {
     "github": [${q(jar.name)}, ${q(zip.name)}],
     "curseforge": ${q(jar.name)},
