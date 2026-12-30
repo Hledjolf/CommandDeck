@@ -95,8 +95,15 @@ public final class Watches {
         final Map<Long, Long> counters = new HashMap<>();
     }
 
-    /** What the last check found for a subject: where, how far it may move before anything can change, and when. */
-    private record Note(Position at, double slack, long generation) {}
+    /**
+     * What the last check found for a subject: where, how far it may move before anything can change, and when. Standing still
+     * isn't enough for a watch of blocks, which change around it, nor inside a watch with a filter, which may stop being met:
+     * those are looked at again at {@code until} (on {@link #clock}); the others never, unless it moves.
+     */
+    private record Note(Position at, double slack, long generation, long until) {}
+
+    /** How often at the least a subject standing still is tested again, where that matters: 20 ticks. */
+    private static final long LOOK_AGAIN_MICROS = 20 * 1_000_000L / 30;
 
     private final Library lib;
     private final GameFacts facts;
@@ -117,6 +124,8 @@ public final class Watches {
     private final Map<String, JobHandle> indexJobs = new HashMap<>();
     private final Map<String, Integer> sinceCheck = new HashMap<>();
     private long lastPassMicros;
+    /** Microseconds; tests set their own. */
+    volatile java.util.function.LongSupplier clock = Watches::micros;
 
     Watches(Library lib, GameFacts facts, Work work, String workOwner, Emitter emitter, Limits limits, Consumer<String> warn) {
         this.lib = lib;
@@ -126,7 +135,7 @@ public final class Watches {
         this.emitter = emitter;
         this.limits = limits == null ? Limits.DEFAULTS : limits;
         this.warn = warn;
-        this.index = new BlockIndex(lib, facts, Watches::micros, this.limits.indexKb(), this.limits.rebuildTicks(), this::indexWanted);
+        this.index = new BlockIndex(lib, facts, () -> clock.getAsLong(), this.limits.indexKb(), this.limits.rebuildTicks(), this::indexWanted);
     }
 
     private static long micros() {
@@ -465,24 +474,39 @@ public final class Watches {
                 checkSubject(world, s, true, gen);
             }
         }
-        // Entities watches, and watches of a list of ids: their subjects come from around their point.
+        // Entities watches, and watches of a list of ids: their subjects come from around their point. Each watch keeps
+        // its own list of who it tested, so watches that overlap all see the same entity. An entities watch takes
+        // players too; the players in a list of ids were tested above. A watch of blocks has no point, so the others in
+        // its list are looked up one by one.
+        Map<NearWatch, Map<String, Position>> nearby = new java.util.LinkedHashMap<>();
         for (NearWatch w : new ArrayList<>(near.values())) {
-            if (!world.equals(w.world) || "players".equals(w.who) || w.point == null) continue;
+            if (!world.equals(w.world) || "players".equals(w.who)) continue;
+            if (w.selector) {
+                Map<String, Position> mine = nearby.computeIfAbsent(w, k -> new java.util.LinkedHashMap<>());
+                for (String id : w.ids) {
+                    Position p = present.contains(id) ? null : positionOf(id, world);
+                    if (p != null) mine.put(id, p);
+                }
+                continue;
+            }
+            if (w.point == null) continue;
             List<GameFacts.Entity> around = facts.entitiesNearPoint(world, w.point.x(), w.point.y(), w.point.z(), w.radius + w.margin);
             if (around == null) continue;
+            Map<String, Position> mine = nearby.computeIfAbsent(w, k -> new java.util.LinkedHashMap<>());
             for (GameFacts.Entity e : around) {
-                if ("ids".equals(w.who) && !w.ids.contains(e.id())) continue;
-                if (present.contains(e.id())) continue;
-                present.add(e.id());
+                if (e.id() == null) continue;
+                if ("ids".equals(w.who) && (!w.ids.contains(e.id()) || present.contains(e.id()))) continue;
                 Position p = positionOf(e.id(), world);
-                if (p != null) test(w, e.id(), p, false);
+                if (p != null) mine.putIfAbsent(e.id(), p);
             }
         }
-        // Whoever was inside and isn't here now: gone, logged off, or moved to another world.
+        // Whoever was inside and isn't here now: gone, logged off, or moved to another world. Before anyone enters, so an
+        // entity leaves one watch before it enters the next.
         for (NearWatch w : new ArrayList<>(near.values())) {
             if (!world.equals(w.world)) continue;
             for (String s : new ArrayList<>(w.inside.keySet())) {
-                if (present.contains(s)) continue;
+                if (!"entities".equals(w.who) && present.contains(s)) continue;
+                if (nearby.getOrDefault(w, Map.of()).containsKey(s)) continue;
                 Position p = positionOf(s, world);
                 if (p != null && !"players".equals(w.who)) {
                     test(w, s, p, true);
@@ -491,6 +515,7 @@ public final class Watches {
                 leave(w, s, w.inside.get(s), Double.NaN, reasonGone(s, world));
             }
         }
+        nearby.forEach((w, mine) -> mine.forEach((s, p) -> test(w, s, p, false)));
         checkBlocks(world);
         lastPassMicros = micros() - start;
     }
@@ -516,19 +541,25 @@ public final class Watches {
         Position p = positionOf(s, world);
         if (p == null) return;
         Note n = notes.get(s);
-        if (n != null && n.generation() == gen && n.at().world().equals(world) && Spatial.distance(n.at(), p) < n.slack()) return;
-        Set<NearWatch> candidates = new HashSet<>(wide);
+        if (n != null && n.generation() == gen && n.at().world().equals(world) && Spatial.distance(n.at(), p) < n.slack()
+            && clock.getAsLong() < n.until()) return;
+        // Watches it's inside are always tested, so leaving one is seen wherever it went; and first, so it leaves one
+        // before it enters the next.
+        Set<NearWatch> candidates = new java.util.LinkedHashSet<>();
+        for (NearWatch w : near.values()) if (w.inside.containsKey(s)) candidates.add(w);
+        candidates.addAll(wide);
         Set<NearWatch> inCell = grid.get(world + "|" + cell(p.x()) + "|" + cell(p.y()) + "|" + cell(p.z()));
         if (inCell != null) candidates.addAll(inCell);
-        // Watches it's inside are always tested, so leaving one is seen wherever it went.
-        for (NearWatch w : near.values()) if (w.inside.containsKey(s)) candidates.add(w);
         double slack = edgeOfCell(p);
+        boolean lookAgain = false;
         for (NearWatch w : candidates) {
             if (!world.equals(w.world) || !"players".equals(w.who) && !("ids".equals(w.who) && w.ids.contains(s))) continue;
             double edge = test(w, s, p, true);
             slack = Math.min(slack, edge);
+            lookAgain |= w.selector || w.filter != null && w.inside.containsKey(s);
         }
-        notes.put(s, new Note(p, Math.max(0, slack), gen));
+        long until = lookAgain ? clock.getAsLong() + Math.min(LOOK_AGAIN_MICROS, index.rebuildMicros()) : Long.MAX_VALUE;
+        notes.put(s, new Note(p, Math.max(0, slack), gen, until));
     }
 
     private static double edgeOfCell(Position p) {
@@ -580,13 +611,14 @@ public final class Watches {
         }
         if (wasInside && d > w.radius + w.margin) {
             leave(w, s, p, d, "moved");
-            return d - w.radius;
+            return d == Double.MAX_VALUE ? w.margin : d - w.radius;
         }
         if (wasInside) {
             w.inside.put(s, p);
             return (w.radius + w.margin) - d;
         }
-        return d == Double.MAX_VALUE ? Math.max(0, w.radius + w.margin) : d - w.radius;
+        // No such block within radius and margin: the nearest may be just past that, so only the margin is free.
+        return d == Double.MAX_VALUE ? w.margin : d - w.radius;
     }
 
     private void leave(NearWatch w, String s, Position p, double d, String reason) {
@@ -703,17 +735,14 @@ public final class Watches {
             if (!index.hasWork(world)) continue;
             JobHandle h = indexJobs.get(world);
             if (h != null && !h.state().finished()) continue;
-            Submitted s = work.submit(new JobSpec(workOwner, "block index (" + world + ")", Priority.NORMAL, world, null), slice -> {
-                index.tick(world);
-                return index.pump(world, slice::expired) ? Step.CONTINUE : Step.done(null);
-            });
+            Submitted s = work.submit(new JobSpec(workOwner, "block index (" + world + ")", Priority.NORMAL, world, null),
+                slice -> index.pump(world, slice::expired) ? Step.CONTINUE : Step.done(null));
             if (s.ok()) indexJobs.put(world, s.handle());
         }
     }
 
     /** Builds a world's index now, to the end (the test harness). */
     public void indexNow(String world) {
-        index.tick(world);
         while (index.pump(world, () -> false)) {
             // keep going
         }

@@ -234,7 +234,7 @@ final class HytaleContent implements LoaderService.Host {
                             + String.join(", ", by) + ")");
                     List<String> over = power.overruled();
                     if (!over.isEmpty()) log.atInfo().log("[CommandDeck] power: of those, rated by the scale instead: %s (declared lower than"
-                        + " the scale rates them, and caps are on; LootPowerOptIn turns caps off)", String.join(", ", over));
+                        + " the scale rates them, and caps are on; PowerDeclarationsTrusted turns caps off)", String.join(", ", over));
                 }
             }));
         must(FormatSpec.of(HytaleEvents.SELF, SIDECAR, "1.*").alsoNamed("commanddeck.commands").folder("commanddeck/commands.json").entries(Entries.whole("/mod/id")).kind("sidecar")

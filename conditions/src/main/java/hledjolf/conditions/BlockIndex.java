@@ -21,8 +21,8 @@ import java.util.function.LongSupplier;
  * The block index ({@code blocks.md}, "The block index"): for each selector a {@code near} or a near watch uses,
  * the positions in each section of blocks whose type and state fit it. Only sections someone asks about are
  * indexed; an entry nobody reads for {@link #DROP_AFTER_MICROS} goes. An entry is rebuilt when its section's change
- * counter moves, but at most once every {@code block_index_rebuild_ticks}; meanwhile answers come from the last
- * one. Memory is capped in bytes: a list of positions while it holds {@link #LIST_MAX} or fewer, a bitset of the
+ * counter moves, but at most once every {@code block_index_rebuild_ticks}, counted on the clock (30 ticks a second):
+ * nothing here runs every tick. Meanwhile answers come from the last one. Memory is capped in bytes: a list of positions while it holds {@link #LIST_MAX} or fewer, a bitset of the
  * section past that; past the cap, the least recently read entries go first. Building happens in {@link #pump},
  * a slice at a time, on the world's thread.
  */
@@ -30,13 +30,14 @@ final class BlockIndex {
     static final int LIST_MAX = 512;
     static final long DROP_AFTER_MICROS = 60_000_000L;
     private static final int ENTRY_OVERHEAD = 64;
+    private static final long TICK_MICROS = 1_000_000L / 30;
 
     /** A section and the indexable part of one selector (its id, tag and state), as canonical JSON. */
     record Key(String world, int sx, int sy, int sz, String sel) {}
 
     private static final class Entry {
         long counter = Long.MIN_VALUE;
-        long builtTick = Long.MIN_VALUE;
+        long builtAt;
         long readAt;
         boolean ready;
         int[] list = new int[0];
@@ -100,7 +101,6 @@ final class BlockIndex {
     private final Map<String, Deque<Key>> queues = new LinkedHashMap<>();
     private final Set<Key> queued = new LinkedHashSet<>();
     private final Map<String, Build> building = new LinkedHashMap<>();
-    private final Map<String, Long> ticks = new LinkedHashMap<>();
     private final Map<String, Object> parsed = new java.util.HashMap<>();
     private long bytes;
     private volatile long capBytes;
@@ -125,6 +125,11 @@ final class BlockIndex {
         evict();
     }
 
+    /** The shortest time between two builds of an entry. */
+    long rebuildMicros() {
+        return rebuildTicks * TICK_MICROS;
+    }
+
     synchronized long bytes() {
         return bytes;
     }
@@ -135,11 +140,6 @@ final class BlockIndex {
 
     synchronized long generation() {
         return generation;
-    }
-
-    /** A world's tick moved (the index job's step). */
-    synchronized void tick(String world) {
-        ticks.merge(world, 1L, Long::sum);
     }
 
     synchronized boolean hasWork(String world) {
@@ -259,8 +259,7 @@ final class BlockIndex {
         }
         e.readAt = now;
         Long c = facts.sectionCounter(k.world(), k.sx(), k.sy(), k.sz());
-        long tick = ticks.getOrDefault(k.world(), 0L);
-        if (c != null && c != e.counter && tick - e.builtTick >= rebuildTicks) request(k);
+        if (c != null && c != e.counter && now - e.builtAt >= rebuildTicks * TICK_MICROS) request(k);
         List<Integer> out = new ArrayList<>(e.size);
         e.positions(out, facts.sectionSize());
         return out;
@@ -336,8 +335,8 @@ final class BlockIndex {
         if (old != null) bytes -= old.bytes(facts.sectionSize());
         Entry e = b.fresh;
         e.counter = b.counter;
-        e.builtTick = ticks.getOrDefault(b.key.world(), 0L);
-        e.readAt = old != null ? old.readAt : micros.getAsLong();
+        e.builtAt = micros.getAsLong();
+        e.readAt = old != null ? old.readAt : e.builtAt;
         e.ready = true;
         entries.put(b.key, e);
         bytes += e.bytes(facts.sectionSize());

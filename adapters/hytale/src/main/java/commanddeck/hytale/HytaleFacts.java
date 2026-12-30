@@ -2,7 +2,7 @@ package commanddeck.hytale;
 
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
-import com.hypixel.hytale.component.spatial.SpatialResource;
+import com.hypixel.hytale.component.spatial.SpatialStructure;
 import com.hypixel.hytale.server.core.NameMatching;
 import com.hypixel.hytale.server.core.asset.type.attitude.Attitude;
 import com.hypixel.hytale.server.core.asset.type.environment.config.Environment;
@@ -460,11 +460,15 @@ final class HytaleFacts implements GameFacts {
         });
     }
 
-    /** The players and NPCs within {@code radius} of a point, {@code leaveOut} left out (or null). */
+    /**
+     * The players and NPCs within {@code radius} of a point, {@code leaveOut} left out (or null). The game keeps them in
+     * two indexes: its entity index leaves players out, and they have one of their own.
+     */
     static List<Entity> entitiesAround(Store<EntityStore> store, org.joml.Vector3d p, double radius, Ref<EntityStore> leaveOut) {
-        SpatialResource<Ref<EntityStore>, EntityStore> sr = store.getResource(EntityModule.get().getEntitySpatialResourceType());
-        List<Ref<EntityStore>> found = new ArrayList<>();
-        sr.getSpatialStructure().collect(p, radius, found);
+        EntityModule em = EntityModule.get();
+        Set<Ref<EntityStore>> found = within(p, radius, List.of(
+            store.getResource(em.getPlayerSpatialResourceType()).getSpatialStructure(),
+            store.getResource(em.getEntitySpatialResourceType()).getSpatialStructure()));
         List<Entity> out = new ArrayList<>();
         {
             for (Ref<EntityStore> r : found) {
@@ -486,6 +490,17 @@ final class HytaleFacts implements GameFacts {
                 if (a != null) tags.add("hytale:Attitude=" + a.name());
                 out.add(new Entity(id, npc.getRoleName(), tags));
             }
+        }
+        return out;
+    }
+
+    /** What every one of the indexes holds within {@code radius} of a point, each thing once. */
+    static <T> Set<T> within(org.joml.Vector3d p, double radius, List<SpatialStructure<T>> indexes) {
+        Set<T> out = new LinkedHashSet<>();
+        for (SpatialStructure<T> index : indexes) {
+            List<T> found = new ArrayList<>();
+            index.collect(p, radius, found);
+            out.addAll(found);
         }
         return out;
     }

@@ -11,6 +11,14 @@ import java.util.List;
 public interface CommandSink {
     Pending send(String line);
 
+    /**
+     * The same, saying whether it's the run's last command. An answer that comes late is caught while the next command runs; after
+     * the last one nothing does, so an adapter whose commands can answer late may listen a little longer.
+     */
+    default Pending send(String line, boolean last) {
+        return send(line);
+    }
+
     /** A sent command whose outcome may still be on its way. */
     interface Pending {
         boolean done();
@@ -24,6 +32,14 @@ public interface CommandSink {
         boolean decided();
 
         List<String> response();
+
+        /** True while the command has finished and only a late answer is waited for: all but the record is done. */
+        default boolean listening() {
+            return false;
+        }
+
+        /** Ends the wait for a late answer: the next {@link #done()} is true. */
+        default void stopListening() {}
     }
 
     /** An outcome that is already known. */

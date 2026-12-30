@@ -213,7 +213,8 @@ public final class DeckService implements Deck {
         if (p.refusal() != null) return refuse(presser, p.refusal());
         int mine = 0;
         for (Run r : runs.values()) {
-            if (!r.runner.finished() && r.presser.id().equals(presser.id())) mine++;
+            // A run that only waits for a late answer is over for the player: a quick second press isn't refused.
+            if (!r.runner.finished() && !r.runner.listening() && r.presser.id().equals(presser.id())) mine++;
         }
         Limits l = limits;
         // The console has its own limit, so mods acting for the server don't block each other at one run.

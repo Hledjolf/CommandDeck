@@ -95,6 +95,8 @@ public final class CommandDeckPlugin extends JavaPlugin {
         settings = new Settings();
         String problem = settings.load(data.resolve("config.json"));
         if (problem != null) getLogger().atWarning().log("[CommandDeck] %s", problem);
+        String carried = settings.carryOver(data.resolve("config.json"));
+        if (carried != null) getLogger().atInfo().log("[CommandDeck] %s", carried);
         hostLog = new HostLog() {
             @Override
             public void info(String message) {
@@ -388,12 +390,13 @@ public final class CommandDeckPlugin extends JavaPlugin {
         if (watches != null) watches.limits(settings.watchLimits());
         if (events != null) events.bus.limits(settings.eventLimits());
         deck.setEnabled(settings.enabled());
-        // Caps are on unless the operator lets every extra through (LootPowerOptIn): then a mod's declaration of its own
-        // items counts as written, and otherwise it can't rate an item lower than the scale does.
-        boolean capsOn = !settings.loot().powerOptIn();
+        // Caps are on unless the operator trusts what mods declare (PowerDeclarationsTrusted): then a mod's declaration of
+        // its own items counts as written, and otherwise it can't rate an item lower than the scale does. LootPowerOptIn,
+        // which lets extras past the power check, has no say in it.
+        boolean capsOn = !settings.powerDeclarationsTrusted();
         if (power == null || power.caps() == capsOn) return false;
         boolean rerated = power.caps(capsOn);
-        getLogger().atInfo().log("[CommandDeck] power: caps are %s (LootPowerOptIn %s), so an item its mod declares lower than the scale rates it"
+        getLogger().atInfo().log("[CommandDeck] power: caps are %s (PowerDeclarationsTrusted %s), so an item its mod declares lower than the scale rates it"
             + " is rated %s", capsOn ? "on" : "off", capsOn ? "off" : "on", capsOn ? "by the scale" : "as declared");
         logOverruled();
         return rerated;
@@ -403,7 +406,7 @@ public final class CommandDeckPlugin extends JavaPlugin {
     private void logOverruled() {
         List<String> over = power == null ? List.of() : power.overruled();
         if (!over.isEmpty()) getLogger().atInfo().log("[CommandDeck] power: rated by the scale, not as their mods declare: %s"
-            + " (declared lower than the scale rates them, and caps are on; LootPowerOptIn turns caps off)", String.join(", ", over));
+            + " (declared lower than the scale rates them, and caps are on; PowerDeclarationsTrusted turns caps off)", String.join(", ", over));
     }
 
     private String load() {

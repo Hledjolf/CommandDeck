@@ -44,6 +44,9 @@ import java.util.concurrent.ForkJoinPool;
  * the console's through a sender that records and forwards. A command that hasn't finished after the timeout
  * is {@code SENT}, uncertain.
  *
+ * <p>Some commands answer from a task they leave behind, after they have finished. So the last command of a run is listened to a
+ * little longer when nothing was heard by the time it finished: see {@link #listening}.
+ *
  * <p>In plain mode the line goes to the server's handler unchanged, and only an exception is a signal; the
  * response is empty and every other step is uncertain.
  */
@@ -54,6 +57,10 @@ final class HytaleSink implements CommandSink {
     static final long ABANDONED_MILLIS = 5_000;
     /** The most lines one command's response keeps. */
     static final int MAX_LINES = 200;
+    /** How long the last command of a run is listened to after it finished. */
+    static final long GRACE_MILLIS = 500;
+    /** Once a late answer has begun, no line for this long is its end. */
+    static final long QUIET_MILLIS = 100;
     private static volatile PacketFilter watcher;
 
     private final CommandSender sender;
@@ -98,6 +105,11 @@ final class HytaleSink implements CommandSink {
         CAPTURES.clear();
     }
 
+    /** A player's new command takes over the messages: what they're told from now on is its answer, not an earlier run's. */
+    static void takeOver(List<Capture> open) {
+        for (Capture c : open) if (c.finished) c.closed = true;
+    }
+
     static String plainText(Message m) {
         String s = m.getAnsiMessage();
         return s == null ? "" : s.replaceAll("\u001b\\[[0-9;]*m", "");
@@ -107,14 +119,31 @@ final class HytaleSink implements CommandSink {
     static final class Capture {
         final List<String> lines = new CopyOnWriteArrayList<>();
         final long expiresAt;
+        /** When the last line came, on {@link System#currentTimeMillis}; 0 before the first. */
+        volatile long lastLineAt;
+        /** Its command, the last of its run, has finished: only a late answer is waited for. */
+        volatile boolean finished;
+        /** The wait for a late answer is over: the player's next command has started, or the run was stopped. */
+        volatile boolean closed;
 
         Capture(long expiresAt) {
             this.expiresAt = expiresAt;
         }
 
         void add(String line) {
+            if (closed) return;
             if (lines.size() < MAX_LINES) lines.add(line);
+            lastLineAt = System.currentTimeMillis();
         }
+    }
+
+    /**
+     * Whether a finished last command is still listened to. One that had answered by the time it finished isn't. Otherwise until its
+     * answer has come and gone quiet, and never longer than {@link #GRACE_MILLIS}.
+     */
+    static boolean listening(long now, long finishedAt, long lastLineAt) {
+        if (now - finishedAt >= GRACE_MILLIS || lastLineAt != 0 && lastLineAt <= finishedAt) return false;
+        return lastLineAt == 0 || now - lastLineAt < QUIET_MILLIS;
     }
 
     /** Open captures for a player, for tests. */
@@ -125,8 +154,13 @@ final class HytaleSink implements CommandSink {
 
     @Override
     public Pending send(String line) {
+        return send(line, false);
+    }
+
+    @Override
+    public Pending send(String line, boolean last) {
         String text = line.startsWith("/") ? line.substring(1) : line;
-        Step step = new Step(System.currentTimeMillis() + timeoutMillis);
+        Step step = new Step(System.currentTimeMillis() + timeoutMillis, last && !plain);
         try {
             start(text, step);
         } catch (Throwable t) {
@@ -142,6 +176,7 @@ final class HytaleSink implements CommandSink {
             List<Capture> open = CAPTURES.computeIfAbsent(player, k -> new CopyOnWriteArrayList<>());
             long now = System.currentTimeMillis();
             open.removeIf(c -> now > c.expiresAt);
+            takeOver(open);
             open.add(step.capture);
         }
         CommandSender as = sender;
@@ -216,14 +251,18 @@ final class HytaleSink implements CommandSink {
     private final class Step implements Pending {
         final Capture capture;
         private final long deadline;
+        /** The run's last command: a late answer has no next command to be caught by. */
+        private final boolean last;
+        private long finishedAt;
         private volatile CommandOutcome outcome;
         private volatile OutcomeBasis basis;
         private volatile boolean decided;
         private volatile boolean closed;
         private List<String> response = List.of();
 
-        Step(long deadline) {
+        Step(long deadline, boolean last) {
             this.deadline = deadline;
+            this.last = last;
             this.capture = new Capture(deadline + ABANDONED_MILLIS);
         }
 
@@ -232,7 +271,19 @@ final class HytaleSink implements CommandSink {
             if (outcome != null) return;
             basis = b;
             decided = d;
+            finishedAt = System.currentTimeMillis();
             outcome = o;
+            if (last && d && o == CommandOutcome.SENT) capture.finished = true;
+        }
+
+        @Override
+        public boolean listening() {
+            return capture.finished && !closed;
+        }
+
+        @Override
+        public void stopListening() {
+            capture.closed = true;
         }
 
         @Override
@@ -242,6 +293,7 @@ final class HytaleSink implements CommandSink {
                 if (System.currentTimeMillis() < deadline) return false;
                 finish(CommandOutcome.SENT, OutcomeBasis.MESSAGE_HEURISTIC, false);
             }
+            if (capture.finished && !capture.closed && HytaleSink.listening(System.currentTimeMillis(), finishedAt, capture.lastLineAt)) return false;
             closed = true;
             if (player != null) {
                 List<Capture> open = CAPTURES.get(player);
@@ -284,7 +336,7 @@ final class HytaleSink implements CommandSink {
 
         @Override
         public void sendMessage(Message m) {
-            capture.lines.add(plainText(m));
+            capture.add(plainText(m));
             inner.sendMessage(m);
         }
 

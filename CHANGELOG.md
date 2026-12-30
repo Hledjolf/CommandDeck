@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.7 (2026-12-30)
+
+Tested on Hytale server 0.8.3; it runs on 0.8.2 and 0.8.1 too.
+
+- **Fixed: players nearby weren't counted,** since 1.2.0. The condition "Creatures nearby" (`near_entity`) never found a player, near another player or near a place, so one asking for a player close by was never met, and one asking for nobody close by always was. Creatures were counted correctly.
+- **Fixed: a condition that looks for a kind of block nearby could keep its old answer** after the block was placed or removed, on a server where little else was changing. It now follows within about a second.
+- **Fixed: a player standing still wasn't noticed** when something changed around them. Mods such as quests use a watch to learn when a player is near something, and it skipped players who hadn't moved. Within about a second now:
+  - a block it looks for that's placed beside them counts, and one that's taken away stops counting;
+  - a player who stops meeting the watch's condition (the right game mode, say) no longer counts as there.
+- **Fixed: a watch for a kind of block could miss a player walking up to one** that had been just out of reach when it last looked.
+- **Fixed: the answer of a command you ran could be missing** from the window and the run's record, when the command answered a moment after it finished. The last command of a run is now listened to for up to half a second longer, if it hasn't answered yet.
+- **New setting: `PowerDeclarationsTrusted`** (off). A mod can declare a zone or points for its own items. While this is off, it can't declare an item weaker than the power scale rates it. Turn it on to take what mods declare as written.
+  - **Changed:** `LootPowerOptIn` did this too in 1.4.6. Now it only lets strong or unrated items into drops. `PowerDeclarationsTrusted` is turned on for you if you had `LootPowerOptIn` on: once, at the first start, with a line in the server log.
+- **The game's own items follow the power scale's newest table.** The game's magic staves have ratings in it, and filled buckets, recipe scrolls and glowing mushrooms count as things you use up, not as materials.
+- **For mod authors:**
+  - **Witnesses include players:** the `witnesses` helper and the kill deeds' `witnesses` listed only creatures.
+  - **A near watch for a selector, with a list of ids in `who`,** tells of the creatures in the list too. It told only of players.
+  - **A near watch with `"who": "entities"` tells of players too,** as documented. Two such watches that overlap both tell of the same creature, and a creature that goes from one straight into another leaves the first, and says so before it enters the other.
+
 ## 1.4.6 (2026-12-24)
 
 Tested on Hytale server 0.8.3; it runs on 0.8.2 and 0.8.1 too.

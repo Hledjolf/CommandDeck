@@ -26,6 +26,7 @@ final class Settings {
     private int eventQueueMax = 4096;
     private long eventBudgetMicros = 2000;
     private hledjolf.loot.LootService.Settings loot = hledjolf.loot.LootService.Settings.DEFAULTS;
+    private boolean powerDeclarationsTrusted = false;
     private boolean deedsVanilla = true;
     private Map<String, Double> bonusCaps = Map.of();
 
@@ -35,6 +36,14 @@ final class Settings {
      */
     hledjolf.loot.LootService.Settings loot() {
         return loot;
+    }
+
+    /**
+     * Since 1.4.7: power_declarations_trusted. A mod's declaration of its own items' power counts as written, even lower
+     * than the scale rates them. Apart from LootPowerOptIn, which lets extras past the power check.
+     */
+    boolean powerDeclarationsTrusted() {
+        return powerDeclarationsTrusted;
     }
 
     /**
@@ -142,9 +151,43 @@ final class Settings {
         loot = new hledjolf.loot.LootService.Settings(number(m, "LootQuantityCap", l.quantityCap(), 0, 10, warnings),
             number(m, "LootExtraRollCap", l.extraRollCap(), 0, 10, warnings), bool(m, "LootPowerOptIn", l.powerOptIn(), warnings),
             ids(m, "LootApprovedItems", warnings));
+        powerDeclarationsTrusted = bool(m, "PowerDeclarationsTrusted", false, warnings);
         deedsVanilla = bool(m, "DeedsVanilla", true, warnings);
         bonusCaps = caps(m, "BonusCaps", warnings);
         return warnings.length() == 0 ? null : warnings.toString().trim();
+    }
+
+    /**
+     * At the start, after {@link #load}: a config.json from before 1.4.7, where LootPowerOptIn also trusted what mods declare,
+     * gets PowerDeclarationsTrusted with that setting's value, so a server's ratings don't change with the update. Written even
+     * when it's off: once it's there, the two are separate, whatever is turned on later. Returns what to log, or null.
+     */
+    String carryOver(Path file) {
+        Map<String, Object> m;
+        try {
+            m = Json.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException e) {
+            return null; // load has told of it
+        }
+        if (m.containsKey("PowerDeclarationsTrusted")) return null;
+        powerDeclarationsTrusted = loot.powerOptIn();
+        Map<String, Object> out = new LinkedHashMap<>();
+        m.forEach((k, v) -> {
+            out.put(k, v);
+            if (k.equals("LootPowerOptIn")) out.put("PowerDeclarationsTrusted", powerDeclarationsTrusted);
+        });
+        out.putIfAbsent("PowerDeclarationsTrusted", powerDeclarationsTrusted);
+        String failed = "";
+        try {
+            Path fresh = file.resolveSibling(file.getFileName() + ".new");
+            Files.writeString(fresh, Json.pretty(out) + "\n", StandardCharsets.UTF_8);
+            Files.move(fresh, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            failed = " It couldn't be written to config.json (" + e.getMessage() + "), so it's tried again at the next start.";
+        }
+        if (!powerDeclarationsTrusted) return failed.isEmpty() ? null : "PowerDeclarationsTrusted is off." + failed;
+        return "PowerDeclarationsTrusted is turned on, because LootPowerOptIn is on: until 1.4.7 that setting also trusted the power mods declare"
+            + " for their items. From now on the two are separate." + failed;
     }
 
     Map<String, Object> toJson() {
@@ -180,6 +223,7 @@ final class Settings {
         m.put("LootExtraRollCap", loot.extraRollCap());
         m.put("LootPowerOptIn", loot.powerOptIn());
         m.put("LootApprovedItems", String.join(", ", new java.util.TreeSet<>(loot.approvedItems())));
+        m.put("PowerDeclarationsTrusted", powerDeclarationsTrusted);
         m.put("DeedsVanilla", deedsVanilla);
         StringBuilder caps = new StringBuilder();
         new java.util.TreeMap<>(bonusCaps).forEach((k, v) -> caps.append(caps.length() == 0 ? "" : ", ").append(k).append('=').append(v));

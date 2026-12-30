@@ -77,7 +77,7 @@ public final class MacroRunner {
     /** The command being rendered and sent right now, so a fault in the adapter can say where it happened. */
     private Leaf sending;
     private String sentLine;
-    private CommandSink.Pending pending;
+    private volatile CommandSink.Pending pending;
     private long waitTicksLeft;
     private long waitUntilMillis = -1;
     private String stopReason;
@@ -133,6 +133,12 @@ public final class MacroRunner {
         return result != null;
     }
 
+    /** Every command has run and only a late answer to the last is waited for: the run holds nobody up. */
+    public boolean listening() {
+        CommandSink.Pending p = pending;
+        return result == null && next == null && p != null && p.listening();
+    }
+
     public RunResult result() {
         return result;
     }
@@ -161,11 +167,15 @@ public final class MacroRunner {
             startedTick = tick;
             startedMillis = nowMillis;
         }
-        if (stopReason != null) {
+        boolean outOfTime = (nowMillis - startedMillis) > limits.maxRuntimeSeconds() * 1000L;
+        // A run whose last command has finished is complete, whatever ends the wait for a late answer.
+        boolean complete = listening();
+        if (complete && (stopReason != null || outOfTime)) pending.stopListening();
+        if (stopReason != null && !complete) {
             finish(End.STOPPED, stopReason, "Stopped before the next step", tick, pointAt(pending != null ? sentLeaf : next));
             return;
         }
-        if ((nowMillis - startedMillis) > limits.maxRuntimeSeconds() * 1000L) {
+        if (outOfTime && !complete) {
             finish(End.LIMIT, "max_runtime_seconds", "Ran longer than " + limits.maxRuntimeSeconds() + " seconds", tick,
                 pointAt(pending != null ? sentLeaf : next));
             return;
@@ -232,7 +242,7 @@ public final class MacroRunner {
             }
             sentLeaf = leaf;
             sentLine = r.line();
-            pending = sink.send(sentLine);
+            pending = sink.send(sentLine, next == null);
             sending = null;
             ranThisTick = true;
             if (!pending.done()) return;

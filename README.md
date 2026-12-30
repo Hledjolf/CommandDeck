@@ -4,7 +4,7 @@
 
 Every button shows the exact command line it runs, so the window teaches the commands instead of hiding them.
 
-Status: **1.4.6**. Tested on Hytale server **0.8.3** (Update 8); it runs on 0.8.2 and 0.8.1 too.
+Status: **1.4.7**. Tested on Hytale server **0.8.3** (Update 8); it runs on 0.8.2 and 0.8.1 too.
 
 ## What it does
 
@@ -31,7 +31,7 @@ Status: **1.4.6**. Tested on Hytale server **0.8.3** (Update 8); it runs on 0.8.
 
 ## Install
 
-1. Put `CommandDeck-1.4.6.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
+1. Put `CommandDeck-1.4.7.jar` in your server's `mods` folder (singleplayer: `%APPDATA%\Hytale\UserData\Mods\`).
 2. Nothing else is needed.
 3. Type `/deck`.
 
@@ -101,8 +101,9 @@ The settings are in `mods/Hledjolf_CommandDeck/config.json`. With [Mod Settings 
 | `EventBudgetMs` | 2 | The most time events may take to deliver in one tick of one world; the rest wait for the next. |
 | `LootQuantityCap` | 1.0 | Bonuses to how many items drop add up, then level off toward this: 1.0 is at most twice as many. 0 turns them off. |
 | `LootExtraRollCap` | 1.0 | Bonuses that roll a drop again add up, then level off toward this many extra rolls on average. 0 turns them off. |
-| `LootPowerOptIn` | false | Off: an item a rule adds that is stronger than the area allows, or that the power scale can't rate, is held back, and so is any added item where the area's zone can't be told (some portal worlds). What another mod's own drop list gives is checked the same way. Costumes and decorations, which do nothing, are never held back. A mod can't declare its own item weaker than the power scale rates it. On: everything drops, and what mods declare about their items counts as written. |
+| `LootPowerOptIn` | false | Off: an item a rule adds that is stronger than the area allows, or that the power scale can't rate, is held back, and so is any added item where the area's zone can't be told (some portal worlds). What another mod's own drop list gives is checked the same way. Costumes and decorations, which do nothing, are never held back. On: everything drops. |
 | `LootApprovedItems` | (none) | Item ids, separated by commas, that a rule may add whatever the power check says: for other mods' items the scale can't rate yet. |
+| `PowerDeclarationsTrusted` | false | Off: a mod can't declare its own item weaker than the power scale rates it. On: what mods declare about their items counts as written. (From 1.4.7. `LootPowerOptIn` did this in 1.4.6, so a server that has it on gets this one turned on too, once, at the first start of 1.4.7.) |
 | `BonusCaps` | (none) | The most a kind of bonus can reach, as `kind=cap` pairs separated by commas. 0 turns that bonus off. Drop bonuses use the two loot caps above. |
 | `DeedsVanilla` | true | Tells other mods (skills, factions, chronicles) when a player kills a creature or another player. |
 
@@ -166,7 +167,7 @@ CommandDeck 1.4.6 brings the condition library to 1.4 (API 1.3), and power and l
 - **Allies, enemies and noncombatants:** the shared conditions `allied`, `hostile` and `noncombatant` mean the same for every mod. Your mod can add what it knows with a relation source (`registerRelationSource`): who is allied with or hostile to whom, and which creatures are essential, such as your questgivers. A source can't make a noncombatant hostile.
 - **Armor with penalties** is rated: armor that leaves a player weaker than bare gets 0 points in zone 1, flagged `penalty`. Armor with stats the scale doesn't count is rated from Health and Physical, flagged `partial`, and its reason names the rest (`partial:Stamina`).
 - **`rollWithheld`** rolls like `roll`, and also says what the power check held back from the roll, and why.
-- While `LootPowerOptIn` is off, a zone or points your mod declares can't rate your item lower than the scale does.
+- While `PowerDeclarationsTrusted` is off (in 1.4.6: `LootPowerOptIn`), a zone or points your mod declares can't rate your item lower than the scale does.
 
 ## License
 

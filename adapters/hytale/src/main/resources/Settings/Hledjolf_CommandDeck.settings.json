@@ -234,6 +234,14 @@
       "default": "",
       "restart": false
     },
+    "PowerDeclarationsTrusted": {
+      "label": "Trust the power mods declare",
+      "description": "Off: a mod can't declare its own item weaker than the power scale rates it. On: what mods declare about their items counts as written. The power check on drops stays as it is.",
+      "section": "loot",
+      "type": "bool",
+      "default": false,
+      "restart": false
+    },
     "BonusCaps": {
       "label": "Bonus caps",
       "description": "The most a kind of bonus can reach, as kind=cap pairs separated by commas (customaffordances:search=0.5). A cap of 0 turns that bonus off. Drop bonuses use the two settings above.",
